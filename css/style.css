@@ -658,7 +658,8 @@ tr:last-child td{border-bottom:none;}
 
 @media (max-width:660px){
   .stat-grid,
-  .stat-grid:has(> :nth-child(4)){grid-template-columns:1fr;}
-  .stat-card{padding:16px 18px;gap:14px;}
-  .stat-icon{width:52px;height:52px;}
+  .stat-grid:has(> :nth-child(4)){grid-template-columns:1fr !important;}
+  .stat-card{padding:16px 18px !important;gap:14px !important;}
+  .stat-icon{width:52px !important;height:52px !important;}
+  .stat-content{min-width:0;}
 }
