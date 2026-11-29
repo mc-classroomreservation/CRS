@@ -655,3 +655,10 @@ tr:last-child td{border-bottom:none;}
   #qr-canvas-target canvas{display:none!important;}
   #qr-canvas-target img{display:block!important;width:4.5in!important;height:4.5in!important;image-rendering:pixelated;}
 }
+
+@media (max-width:660px){
+  .stat-grid,
+  .stat-grid:has(> :nth-child(4)){grid-template-columns:1fr;}
+  .stat-card{padding:16px 18px;gap:14px;}
+  .stat-icon{width:52px;height:52px;}
+}

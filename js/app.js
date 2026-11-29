@@ -1687,23 +1687,27 @@ function renderScheduleGrid(editable){
 
     const overriddenByBooking = s => booked.some(r => r.start_time.slice(11) < s.end_time && r.end_time.slice(11) > s.start_time);
 
-    const fixedBlocks = fixed.filter(s => !overriddenByBooking(s)).map(s => {
+        const fixedItems = fixed.filter(s => !overriddenByBooking(s)).map(s => {
       const inner = `<div class="sched-chip-time">${scheduleTimeRange(s.start_time, s.end_time)}</div>${s.label ? `<div class="sched-chip-label">${s.label}</div>` : ''}`;
-      return editable
+      const html = editable
         ? `<div class="sched-chip fixed" style="cursor:pointer;" onclick="openScheduleModal(${room.id}, ${dow}, ${s.id})">${inner}</div>`
         : `<div class="sched-chip fixed">${inner}</div>`;
-    }).join('');
+      return { start: s.start_time, html };
+    });
 
-    const bookedBlocks = booked.map(r => {
+    const bookedItems = booked.map(r => {
       const isLive = room.status === 'occupied' && String(room.teacher_id) === String(r.teacher_id) && r.start_time <= now.full;
       const stateClass = isLive ? 'occupied' : 'reserved';
-      return `<div class="sched-chip ${stateClass}"><div class="sched-chip-time">${scheduleTimeRange(r.start_time.slice(11), r.end_time.slice(11))}</div><div class="sched-chip-label">${r.teacher_name}</div></div>`;
-    }).join('');
+      const html = `<div class="sched-chip ${stateClass}"><div class="sched-chip-time">${scheduleTimeRange(r.start_time.slice(11), r.end_time.slice(11))}</div><div class="sched-chip-label">${r.teacher_name}</div></div>`;
+      return { start: r.start_time.slice(11), html };
+    });
+
+    const allBlocks = [...fixedItems, ...bookedItems].sort((a, b) => a.start.localeCompare(b.start)).map(x => x.html).join('');
 
     const empty = !editable && fixed.length === 0 && booked.length === 0 ? `<span class="hint">&mdash;</span>` : '';
     const addBtn = editable ? `<button type="button" class="btn-sm" onclick="openScheduleModal(${room.id}, ${dow}, null)">${icon('plus')}Add</button>` : '';
 
-    return `<td style="vertical-align:top;min-width:125px;${date === now.date ? 'background:#F6F9FF;' : ''}"><div style="display:flex;flex-direction:column;gap:4px;">${fixedBlocks}${bookedBlocks}${empty}${addBtn}</div></td>`;
+    return `<td style="vertical-align:top;min-width:125px;${date === now.date ? 'background:#F6F9FF;' : ''}"><div style="display:flex;flex-direction:column;gap:4px;">${allBlocks}${empty}${addBtn}</div></td>`;
   };
 
   const mobileSchedule = `
@@ -1719,21 +1723,24 @@ function renderScheduleGrid(editable){
           const fixed = SCHEDULES.filter(s => s.room_id === room.id && s.day_of_week === dow);
           const booked = RESERVATIONS.filter(r => r.room_id === room.id && r.status === 'approved' && r.start_time.slice(0,10) === date && r.end_time > now.full);
           const overriddenByBooking = s => booked.some(r => r.start_time.slice(11) < s.end_time && r.end_time.slice(11) > s.start_time);
-          const fixedBlocks = fixed.filter(s => !overriddenByBooking(s)).map(s => {
+          const fixedItems = fixed.filter(s => !overriddenByBooking(s)).map(s => {
             const inner = `<div class="sched-chip-time">${scheduleTimeRange(s.start_time, s.end_time)}</div>${s.label ? `<div class="sched-chip-label">${escapeAttr(s.label)}</div>` : ''}`;
-            return editable
+            const html = editable
               ? `<button type="button" class="sched-chip mobile-schedule-chip fixed" onclick="openScheduleModal(${room.id}, ${dow}, ${s.id})">${inner}</button>`
               : `<div class="sched-chip mobile-schedule-chip fixed">${inner}</div>`;
-          }).join('');
-          const bookedBlocks = booked.map(r => {
+            return { start: s.start_time, html };
+          });
+          const bookedItems = booked.map(r => {
             const isLive = room.status === 'occupied' && String(room.teacher_id) === String(r.teacher_id) && r.start_time <= now.full;
             const stateClass = isLive ? 'occupied' : 'reserved';
-            return `<div class="sched-chip mobile-schedule-chip ${stateClass}"><div class="sched-chip-time">${scheduleTimeRange(r.start_time.slice(11), r.end_time.slice(11))}</div><div class="sched-chip-label">${escapeAttr(r.teacher_name)}</div></div>`;
-          }).join('');
-          const hasItems = fixedBlocks || bookedBlocks;
-          const classCount = fixed.filter(s => !overriddenByBooking(s)).length + booked.length;
+            const html = `<div class="sched-chip mobile-schedule-chip ${stateClass}"><div class="sched-chip-time">${scheduleTimeRange(r.start_time.slice(11), r.end_time.slice(11))}</div><div class="sched-chip-label">${escapeAttr(r.teacher_name)}</div></div>`;
+            return { start: r.start_time.slice(11), html };
+          });
+          const allBlocks = [...fixedItems, ...bookedItems].sort((a, b) => a.start.localeCompare(b.start)).map(x => x.html).join('');
+          const hasItems = allBlocks !== '';
+          const classCount = fixedItems.length + bookedItems.length;
           const addBtn = editable ? `<button type="button" class="btn-sm mobile-schedule-add" onclick="openScheduleModal(${room.id}, ${dow}, null)">${icon('plus')}Add fixed class</button>` : '';
-          return `<article class="card mobile-schedule-room"><div class="mobile-schedule-room-head"><div class="mobile-schedule-room-name">${roomCell(room)}</div><span class="hint">${classCount} ${classCount === 1 ? 'class' : 'classes'}</span></div><div class="mobile-schedule-entries">${hasItems ? `${fixedBlocks}${bookedBlocks}` : `<div class="mobile-schedule-empty">No classes scheduled</div>`}${addBtn}</div></article>`;
+          return `<article class="card mobile-schedule-room"><div class="mobile-schedule-room-head"><div class="mobile-schedule-room-name">${roomCell(room)}</div><span class="hint">${classCount} ${classCount === 1 ? 'class' : 'classes'}</span></div><div class="mobile-schedule-entries">${hasItems ? allBlocks : `<div class="mobile-schedule-empty">No classes scheduled</div>`}${addBtn}</div></article>`;
         }).join('')}
       </div>
     </div>`;
