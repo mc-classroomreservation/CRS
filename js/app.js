@@ -2093,9 +2093,20 @@ function renderTeacherStatus(){
 }
 
 /* ----- reservations ----- */
+
+function timeOptionsHtml(){
+  let html = '<option value="">Select time</option>';
+  for(let m = 5 * 60; m <= 22 * 60; m += 5){
+    const h = Math.floor(m / 60), min = m % 60;
+    const value = String(h).padStart(2,'0') + ':' + String(min).padStart(2,'0');
+    const label = ((h % 12) || 12) + ':' + String(min).padStart(2,'0') + ' ' + (h < 12 ? 'AM' : 'PM');
+    html += `<option value="${value}">${label}</option>`;
+  }
+  return html;
+}
+
 function renderTeacherReservations(){
-    const nowFull = manilaNow().full;
-  const myReservations = RESERVATIONS.filter(r => String(r.teacher_id) === String(CURRENT_USER.id) && ['pending','approved'].includes(r.status) && r.start_time > nowFull);
+  const myReservations = RESERVATIONS.filter(r => String(r.teacher_id) === String(CURRENT_USER.id) && ['pending','approved'].includes(r.status) && r.type !== 'walk-in');
   return `
     <div class="page-head">
       <h2>Reservations</h2>
@@ -2122,12 +2133,12 @@ function renderTeacherReservations(){
       <div class="inline-form">
         <div class="field">
           <label>Start time</label>
-          <input type="time" id="reservation-start" required>
+          <select id="reservation-start" required>${timeOptionsHtml()}</select>
         </div>
 
         <div class="field">
           <label>End time</label>
-          <input type="time" id="reservation-end" required>
+          <select id="reservation-end" required>${timeOptionsHtml()}</select>
         </div>
       </div>
 
@@ -2902,13 +2913,21 @@ function renderAdminDashboard(){
 }
 
 /* ---------- TEACHER ---------- */
+
+function isCheckedInTo(r){
+  const room = ROOMS.find(x => String(x.id) === String(r.room_id));
+  return !!room && room.status === 'occupied'
+    && String(room.teacher_id) === String(r.teacher_id)
+    && r.start_time <= manilaNow().full;
+}
+
 function renderTeacherDashboard(){
   const now = manilaNow();
   const myId = String(CURRENT_USER.id);
   const mine = myOccupiedRoom();
 
   const upcoming = RESERVATIONS
-    .filter(r => String(r.teacher_id) === myId && r.status === 'approved' && r.start_time > now.full)
+        .filter(r => String(r.teacher_id) === myId && r.status === 'approved' && r.end_time > now.full && r.type !== 'walk-in' && !isCheckedInTo(r))
     .sort((a, b) => a.start_time.localeCompare(b.start_time));
   const todayLeft = upcoming.filter(r => r.start_time.slice(0,10) === now.date).length;
   const pendingFollowers = FOLLOWS.filter(f => String(f.teacher_id) === myId && f.status === 'pending').length;
