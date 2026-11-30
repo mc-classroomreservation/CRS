@@ -472,8 +472,18 @@ function renderRegisterForm(){
     <div class="field"><label>Complete Name${errMark('name')}</label><input id="rg-name" value="${escapeAttr(REG_DRAFT.name)}" placeholder="Juan Dela Cruz" autocomplete="name" required/></div>
     <div class="field"><label>${REG_ROLE==='student' ? 'Institutional Email' : 'Email'}${errMark('email')}</label><input id="rg-email" type="email" value="${escapeAttr(REG_DRAFT.email)}" placeholder="${REG_ROLE==='student' ? 'e.g. juandelacruz@mabinicolleges.edu.ph' : 'e.g. juan.delacruz@email.com'}" autocomplete="email" autocapitalize="none" autocorrect="off" required/></div>
     ${REG_ROLE==='teacher' ? `<div class="field"><label>Class Subject${errMark('subject')}</label><input id="rg-subject" value="${escapeAttr(REG_DRAFT.subject)}" placeholder="e.g. Mathematics" required/></div>` : ''}
-    <div class="field"><label>Password${errMark('password')}</label><input id="rg-pass" type="password" value="${escapeAttr(REG_DRAFT.password)}" placeholder="Create a password" autocomplete="new-password" required/></div>
-    <div class="field"><label>Confirm Password${errMark('confirmPassword')}</label><input id="rg-pass-confirm" type="password" value="${escapeAttr(REG_DRAFT.confirmPassword)}" placeholder="Re-enter your password" autocomplete="new-password" required/></div>
+        <div class="field"><label>Password${errMark('password')}</label>
+      <div class="pw-wrap">
+        <input id="rg-pass" type="password" value="${escapeAttr(REG_DRAFT.password)}" placeholder="Create a password" autocomplete="new-password" required/>
+        <button type="button" id="rg-pass-toggle" class="pw-toggle" onclick="togglePasswordVisibility('rg-pass','rg-pass-toggle')" aria-label="Show password">${icon('eyeoff')}</button>
+      </div>
+    </div>
+    <div class="field"><label>Confirm Password${errMark('confirmPassword')}</label>
+      <div class="pw-wrap">
+        <input id="rg-pass-confirm" type="password" value="${escapeAttr(REG_DRAFT.confirmPassword)}" placeholder="Re-enter your password" autocomplete="new-password" required/>
+        <button type="button" id="rg-pass-confirm-toggle" class="pw-toggle" onclick="togglePasswordVisibility('rg-pass-confirm','rg-pass-confirm-toggle')" aria-label="Show password">${icon('eyeoff')}</button>
+      </div>
+    </div>
     <button class="btn-primary" type="submit">${REG_ROLE==='student' ? 'Send verification code' : 'Create account'}</button>
     </form>
   `;
@@ -528,6 +538,17 @@ function showForgotPassword(){
   AUTH_MODE = 'forgot';
   render();
 }
+
+function togglePasswordVisibility(inputId, buttonId){
+  const input = document.getElementById(inputId);
+  const btn = document.getElementById(buttonId);
+  if(!input || !btn) return;
+  const willShow = input.type === 'password';
+  input.type = willShow ? 'text' : 'password';
+  btn.innerHTML = icon(willShow ? 'eye' : 'eyeoff');
+  btn.setAttribute('aria-label', willShow ? 'Hide password' : 'Show password');
+}
+
 function toggleLoginPasswordVisibility(){
   const input = document.getElementById('li-pass');
   const btn = document.getElementById('li-pass-toggle');
