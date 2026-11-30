@@ -961,6 +961,9 @@ tr:last-child td{border-bottom:none;}
   .room-sort-field{grid-column:1;}
   .room-sort-field select{max-width:210px;min-height:42px;font-size:12px;}
   .room-directory-result-count{grid-column:2;justify-self:end;}
+  .schedule-legend{gap:8px;padding:2px 0;}
+  .schedule-legend .badge{min-height:28px;padding:6px 10px;font-size:11px;}
+  .teacher-fixed-legend{margin-bottom:14px;}
   .schedule-filter-row{gap:8px;}
   .manage-schedule-section .schedule-filters{grid-template-columns:repeat(2,minmax(0,1fr));}
   .schedule-room-search .room-search-field{min-height:42px;}
