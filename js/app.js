@@ -1700,9 +1700,6 @@ function formatTime12(t){
 function scheduleTimeRange(start, end){
   return `<span class="sched-time-start">${formatTime12(start)}</span><span class="sched-time-dash" aria-hidden="true">–</span><span class="sched-time-end">${formatTime12(end)}</span>`;
 }
-function scheduleLegendHtml(extraClass=''){
-  return `<div class="schedule-legend${extraClass ? ` ${extraClass}` : ''}" role="group" aria-label="Schedule status legend"><span class="badge fixed">Fixed class</span><span class="badge schedule-reserved">Reserved</span><span class="badge schedule-occupied">Occupied</span></div>`;
-}
 
 function renderTeacherFixedSchedule(){
   const teacherId = String(CURRENT_USER.id);
@@ -1733,7 +1730,6 @@ function renderTeacherFixedSchedule(){
           <span><strong>${totalClasses}</strong> ${totalClasses === 1 ? 'class' : 'classes'}</span>
         </div>
       </header>
-      ${scheduleLegendHtml('teacher-fixed-legend')}
       ${assignedRooms.length === 0 ? `
         <div class="empty teacher-fixed-empty">No rooms have a fixed schedule assigned to you yet.</div>
       ` : `
@@ -1815,7 +1811,7 @@ function renderScheduleGrid(editable){
       const until = live.session ? ` · until ${formatTime12(live.session.end_time.slice(11))}` : '';
       extra = `<div class="hint" style="margin-top:4px;">${who}${until}</div>`;
     }else if(live.state === 'scheduled'){
-      badge = `<span class="badge fixed">Fixed class now</span>`;
+      badge = `<span class="badge" style="background:#E2E2E2;color:#545454;">Fixed class now</span>`;
     }
     return `<strong>${room.name}</strong><div style="margin-top:6px;">${badge}</div>${extra}`;
   };
@@ -1909,7 +1905,11 @@ function renderScheduleGrid(editable){
     </div>
     <div class="schedule-room-no-results"${scheduleQuery && matchingScheduleRooms.length===0?'':' hidden'}>No rooms match this search in the selected view.</div>
 
-    ${scheduleLegendHtml()}
+    <div class="schedule-legend" aria-label="Schedule status legend">
+      <span class="badge" style="background:#E2E2E2;color:#545454;">Fixed class</span>
+      <span class="badge pending">Reserved</span>
+      <span class="badge occupied">Occupied</span>
+    </div>
 
     <div class="card table-card schedule-desktop schedule-table-card">
       <table style="min-width:920px;">
