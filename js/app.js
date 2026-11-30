@@ -1446,37 +1446,43 @@ function renderPersonModal(){
 
 /* ----- users, approvals, reports ----- */
 function renderAdminUsers(){
-  const users = SERVER_USERS;
+  const byName = (a, b) => String(a.name).localeCompare(String(b.name));
+  const groups = [
+    { title:'Admins', list: SERVER_USERS.filter(u => u.role === 'admin').sort(byName) },
+    { title:'Teachers', list: SERVER_USERS.filter(u => u.role === 'teacher').sort(byName) },
+    { title:'Students', list: SERVER_USERS.filter(u => u.role === 'student').sort(byName) }
+  ];
+
+  const userRow = u => `
+    <tr>
+      <td data-label="Name">
+        <div class="person-row" style="cursor:pointer;" onclick="openPersonModal(${u.id})">
+          ${userAvatar(u)}
+          <div class="person-name">${u.name}</div>
+        </div>
+      </td>
+      <td data-label="Username">${u.username}</td>
+      <td data-label="Role" style="text-transform:capitalize;">${u.role}</td>
+      <td data-label="Action">
+        <div class="action-row" style="justify-content:flex-end;">
+          ${u.username!==CURRENT_USER.username
+            ? `<button class="btn-sm" onclick="openPersonModal(${u.id})">${icon('info')}View info</button><button class="btn-sm danger" onclick="deleteUser('${u.username}')">${icon('trash')}Remove</button>`
+            : `<span class="hint">You</span>`
+          }
+        </div>
+      </td>
+    </tr>`;
 
   return `
   <div class="page-head"><h2>Manage Users</h2><p>Everyone registered in the system.</p></div>
-  <div class="card table-card">
-    <table class="responsive-table user-table">
-      <thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead>
-      <tbody>
-        ${users.map(u=>`
-          <tr>
-            <td data-label="Name">
-              <div class="person-row" style="cursor:pointer;" onclick="openPersonModal(${u.id})">
-                ${userAvatar(u)}
-                <div class="person-name">${u.name}</div>
-              </div>
-            </td>
-            <td data-label="Username">${u.username}</td>
-            <td data-label="Role" style="text-transform:capitalize;">${u.role}</td>
-            <td data-label="Action">
-              <div class="action-row" style="justify-content:flex-end;">
-                ${u.username!==CURRENT_USER.username
-                  ? `<button class="btn-sm" onclick="openPersonModal(${u.id})">${icon('info')}View info</button><button class="btn-sm danger" onclick="deleteUser('${u.username}')">${icon('trash')}Remove</button>`
-                  : `<span class="hint">You</span>`
-                }
-              </div>
-            </td>
-          </tr>
-        `).join('')}
-      </tbody>
-    </table>
-  </div>`;
+  ${groups.filter(g => g.list.length > 0).map(g => `
+    <div class="page-head" style="margin-top:22px;"><h3 style="font-size:16px;">${g.title} <span class="hint">(${g.list.length})</span></h3></div>
+    <div class="card table-card">
+      <table class="responsive-table user-table">
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead>
+        <tbody>${g.list.map(userRow).join('')}</tbody>
+      </table>
+    </div>`).join('')}`;
 }
 function deleteUser(username){
   const user = SERVER_USERS.find(u => u.username === username);

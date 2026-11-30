@@ -663,3 +663,5 @@ tr:last-child td{border-bottom:none;}
   .stat-icon{width:52px !important;height:52px !important;}
   .stat-content{min-width:0;}
 }
+
+#reservation-start,#reservation-end{max-width:220px;}
