@@ -1507,7 +1507,7 @@ function renderAdminApprovals(){
   return `
     <div class="page-head"><h2>Approvals</h2><p>Review teacher sign-up requests.</p></div>
     <div class="card teacher-directory">
-      ${PENDING_TEACHERS.length === 0 ? `<div class="empty">No pending teacher requests.</div>` : PENDING_TEACHERS.map(t => `
+      ${PENDING_TEACHERS.length === 0 ? `<div class="empty">No pending teacher sign in requests.</div>` : PENDING_TEACHERS.map(t => `
         <div class="teacher-list-item">
           <div class="person-row">${userAvatar(t)}<div><div class="person-name">${t.name}</div><div class="person-sub">@${t.username} · wants to join as a teacher</div></div></div>
           <div class="action-row">
