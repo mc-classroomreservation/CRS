@@ -1078,3 +1078,26 @@ tr:last-child td{border-bottom:none;}
 @media (min-width:981px){
   .brand-panel{position:sticky;top:0;height:100vh;align-self:start;}
 }
+
+/* Keep the teacher signup card compact enough for a desktop viewport */
+.login-card:has(#rg-subject) {
+  padding-top: 22px;
+  padding-bottom: 22px;
+}
+
+.login-card:has(#rg-subject) .plate {
+  margin-top: 10px;
+}
+
+.login-card:has(#rg-subject) .field {
+  margin-top: 11px;
+}
+
+.login-card:has(#rg-subject) .field input {
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+.login-card:has(#rg-subject) .btn-primary {
+  margin-top: 16px;
+}
