@@ -1660,6 +1660,7 @@ function renderScheduleGrid(editable){
   const now = manilaNow();
   const todayJsDay = new Date(`${now.date}T00:00:00Z`).getUTCDay();
   const todayIndex = (todayJsDay + 6) % 7;
+    const canEdit = s => editable === true || (editable === 'own' && String(s.teacher_id) === String(CURRENT_USER.id));
   if(!Number.isInteger(VIEW.scheduleDay) || VIEW.scheduleDay < 0 || VIEW.scheduleDay > 6){
     VIEW.scheduleDay = todayIndex;
   }
@@ -1689,7 +1690,7 @@ function renderScheduleGrid(editable){
 
         const fixedItems = fixed.filter(s => !overriddenByBooking(s)).map(s => {
       const inner = `<div class="sched-chip-time">${scheduleTimeRange(s.start_time, s.end_time)}</div>${s.label ? `<div class="sched-chip-label">${s.label}</div>` : ''}`;
-      const html = editable
+      const html = canEdit(s)
         ? `<div class="sched-chip fixed" style="cursor:pointer;" onclick="openScheduleModal(${room.id}, ${dow}, ${s.id})">${inner}</div>`
         : `<div class="sched-chip fixed">${inner}</div>`;
       return { start: s.start_time, html };
@@ -1725,7 +1726,7 @@ function renderScheduleGrid(editable){
           const overriddenByBooking = s => booked.some(r => r.start_time.slice(11) < s.end_time && r.end_time.slice(11) > s.start_time);
           const fixedItems = fixed.filter(s => !overriddenByBooking(s)).map(s => {
             const inner = `<div class="sched-chip-time">${scheduleTimeRange(s.start_time, s.end_time)}</div>${s.label ? `<div class="sched-chip-label">${escapeAttr(s.label)}</div>` : ''}`;
-            const html = editable
+            const html = canEdit(s)
               ? `<button type="button" class="sched-chip mobile-schedule-chip fixed" onclick="openScheduleModal(${room.id}, ${dow}, ${s.id})">${inner}</button>`
               : `<div class="sched-chip mobile-schedule-chip fixed">${inner}</div>`;
             return { start: s.start_time, html };
@@ -1806,7 +1807,7 @@ function openScheduleModal(roomId, dayOfWeek, scheduleId){
     editingId: scheduleId || null,
     startTime: existing ? existing.start_time.slice(0,5) : '',
     endTime: existing ? existing.end_time.slice(0,5) : '',
-    teacherId: existing && existing.teacher_id ? String(existing.teacher_id) : ''
+    teacherId: CURRENT_USER.role === 'teacher' ? String(CURRENT_USER.id) : (existing && existing.teacher_id ? String(existing.teacher_id) : '')
   };
   render();
 }
@@ -1962,9 +1963,9 @@ function renderScheduleModal(){
           <div id="schedule-time-summary" class="schedule-time-summary${timeSummary.invalid ? ' is-error' : ''}" aria-live="polite">${timeSummary.text}</div>
         </div>
         <div class="field schedule-class-field"><label for="sched-teacher">Teacher</label>
-          <select id="sched-teacher" onchange="VIEW.scheduleModal.teacherId = this.value">
+          <select id="sched-teacher" onchange="VIEW.scheduleModal.teacherId = this.value" ${CURRENT_USER.role === 'teacher' ? 'disabled' : ''}>
             <option value="">Select a teacher</option>
-            ${SERVER_USERS.filter(u => u.role === 'teacher').map(t => `<option value="${t.id}" ${String(t.id) === m.teacherId ? 'selected' : ''}>${escapeAttr(t.name)}</option>`).join('')}
+            ${SERVER_USERS.filter(u => u.role === 'teacher' && (CURRENT_USER.role !== 'teacher' || String(u.id) === String(CURRENT_USER.id))).map(t => `<option value="${t.id}" ${String(t.id) === m.teacherId ? 'selected' : ''}>${escapeAttr(t.name)}</option>`).join('')}
           </select>
         </div>
         <div class="schedule-repeat-note">${icon('calendar')}<span>Repeats every <strong>${DAY_NAMES[m.dayOfWeek-1]}</strong> in this room.</span></div>
@@ -2000,7 +2001,7 @@ async function saveScheduleEntry(){
     return;
   }
 
-  const payload = { room_id: m.roomId, teacher_id: Number(teacherId), day_of_week: m.dayOfWeek, start_time: start, end_time: end };
+    const payload = { room_id: m.roomId, teacher_id: Number(teacherId), day_of_week: m.dayOfWeek, start_time: start, end_time: end, requester_id: CURRENT_USER.id, requester_role: CURRENT_USER.role };
 
   try{
     const response = m.editingId
@@ -2023,7 +2024,7 @@ async function saveScheduleEntry(){
 }
 async function deleteScheduleEntry(id){
   try{
-    const response = await fetch(`${API_BASE}/api/schedules/${id}`, { method: 'DELETE' });
+    const response = await fetch(`${API_BASE}/api/schedules/${id}?requester_id=${CURRENT_USER.id}&requester_role=${CURRENT_USER.role}`, { method: 'DELETE' });
     const data = await response.json();
     if(!response.ok){
       setInlineMessage('schedule-message', 'err', data.error || 'Failed to delete schedule.');
@@ -2077,7 +2078,7 @@ function renderTeacherStatus(){
       <a onclick="goTab('reservations')" style="display:inline-block;margin-top:14px;font-size:13.5px;color:var(--brass);cursor:pointer;font-weight:600;">Reserve room</a>
     </div>
   </div>`}
-  ${renderScheduleGrid(false)}
+  ${renderScheduleGrid('own')}
   <div class="page-head" id="vacant-rooms-section" style="margin-top:26px;"><h3 style="font-size:16px;">Vacant rooms</h3></div>
   <div class="room-list">
     ${ROOMS.filter(r=>r.status!=='occupied').length===0 ? `<div class="empty">No vacant rooms right now.</div>` : ROOMS.filter(r=>r.status!=='occupied').map(r=>{ const scheduled = isRoomFixedScheduledNow(r.id); return `
