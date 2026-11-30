@@ -15,6 +15,7 @@ let DATA_STATUS = { users:true };
 
 let CURRENT_USER = null;
 let VIEW = { screen:'login', tab:null, err:'', notice:null, toast:null, confirm:null };
+let ROOM_DIRECTORY_SORT = 'name-asc';
 let SCAN = { active:false, stream:null, raf:null };
 let AUTH_MODE = 'login'; // 'login' | 'register' | 'verify' | 'forgot' | 'reset'
 let REG_ROLE = 'student';
@@ -1182,6 +1183,8 @@ function renderAdminRooms(){
   const rooms = ROOMS;
   const vacantRooms = rooms.filter(room => room.status === 'vacant').length;
   const occupiedRooms = rooms.filter(room => room.status === 'occupied').length;
+  const availableRooms = sortRoomItems(rooms.filter(room => room.status !== 'occupied'));
+  const inUseRooms = sortRoomItems(rooms.filter(room => room.status === 'occupied'));
 
   return `
   <div class="manage-rooms-page">
@@ -1211,27 +1214,27 @@ function renderAdminRooms(){
         <section class="manage-schedule-section" aria-label="Fixed room schedule">${renderScheduleGrid(true)}</section>
         <section class="room-directory admin-room-directory" aria-labelledby="admin-room-directory-title">
           <header class="room-directory-head"><div><span class="eyebrow">ROOM DIRECTORY</span><h3 id="admin-room-directory-title">Room status</h3><p>Quick access to room QR codes and current occupancy.</p></div><span class="room-directory-total">${rooms.length} total</span></header>
+          <div class="room-directory-toolbar"><label class="room-search-field">${icon('search')}<input type="search" aria-label="Search rooms" placeholder="Room, building, floor or teacher" oninput="filterRoomDirectory(this)"/></label><label class="room-sort-field"><span>Sort</span><select aria-label="Sort rooms" onchange="setRoomDirectorySort(this.value)">${roomDirectorySortOptionsHtml()}</select></label><span class="room-directory-result-count" aria-live="polite">${rooms.length} rooms</span></div>
+          <div class="room-directory-no-results" hidden>No rooms match your search. Try a different name or location.</div>
           <div class="room-directory-grid">
-            <section class="room-directory-group available-room-group${vacantRooms === 0 ? ' is-empty' : ''}">
-              <header class="room-directory-group-head"><h4>Available rooms</h4><span>${vacantRooms}</span></header>
-              <div class="room-list">
-                ${rooms.filter(r=>r.status!=='occupied').length===0 ? `<div class="empty">No vacant rooms right now.</div>` : rooms.filter(r=>r.status!=='occupied').map(r => { const scheduled = isRoomFixedScheduledNow(r.id); return `
-                  <article class="room-item">
-                    <div class="room-item-summary"><div class="rname">${escapeAttr(r.name)}</div><div class="rloc">${[r.building,r.floor].filter(Boolean).map(escapeAttr).join(' · ')}</div></div>
-                    <span class="badge ${scheduled ? 'scheduled' : 'vacant'}">${scheduled ? 'Scheduled now' : 'Vacant'}</span>
-                    <div class="room-item-actions"><button class="btn-sm" onclick="openQR('${r.id}')">${icon('qr')}View QR</button><button class="btn-sm danger" onclick="deleteRoom('${r.id}')">${icon('trash')}Delete</button></div>
+            <section class="room-directory-group available-room-group${vacantRooms === 0 ? ' is-empty' : ''}" data-room-directory-group="available">
+              <header class="room-directory-group-head"><h4>Available rooms</h4><span data-room-group-count>${vacantRooms}</span></header>
+              <div class="room-tile-grid">
+                ${availableRooms.length===0 ? `<div class="empty">No vacant rooms right now.</div>` : availableRooms.map(r => { const scheduled = isRoomFixedScheduledNow(r.id); return `
+                  <article class="room-item room-tile" data-room-name="${escapeAttr(r.name)}" data-room-building="${escapeAttr(r.building||'')}" data-room-floor="${escapeAttr(r.floor||'')}" data-room-search="${escapeAttr(roomAvailabilitySearchText(r))}">
+                    <div class="room-tile-head"><div class="room-item-summary"><div class="rname">${escapeAttr(r.name)}</div><div class="rloc">${[r.building,r.floor].filter(Boolean).map(escapeAttr).join(' · ')}</div></div><span class="badge ${scheduled ? 'scheduled' : 'vacant'}">${scheduled ? 'Scheduled now' : 'Vacant'}</span></div>
+                    <div class="room-item-actions"><button class="btn-sm" aria-label="View QR for ${escapeAttr(r.name)}" onclick="openQR('${r.id}')">${icon('qr')}QR code</button><button class="btn-sm danger room-delete-action" aria-label="Delete ${escapeAttr(r.name)}" title="Delete room" onclick="deleteRoom('${r.id}')">${icon('trash')}</button></div>
                   </article>
                 `; }).join('')}
               </div>
             </section>
-            <section class="room-directory-group occupied-room-group${occupiedRooms === 0 ? ' is-empty' : ''}">
-              <header class="room-directory-group-head"><h4>Occupied rooms</h4><span>${occupiedRooms}</span></header>
-              <div class="room-list">
-                ${rooms.filter(r=>r.status==='occupied').length===0 ? `<div class="empty">No occupied rooms right now.</div>` : rooms.filter(r=>r.status==='occupied').map(r => `
-                  <article class="room-item">
-                    <div class="room-item-summary"><div class="rname">${escapeAttr(r.name)}</div><div class="rloc">${[r.building,r.floor].filter(Boolean).map(escapeAttr).join(' · ')}</div><div class="room-item-occupant">In use by <strong>${escapeAttr(SERVER_USERS.find(u => String(u.id) === String(r.teacher_id))?.name || 'Unknown teacher')}</strong></div></div>
-                    <span class="badge occupied">Occupied</span>
-                    <div class="room-item-actions"><button class="btn-sm" onclick="openQR('${r.id}')">${icon('qr')}View QR</button><button class="btn-sm danger" onclick="deleteRoom('${r.id}')">${icon('trash')}Delete</button></div>
+            <section class="room-directory-group occupied-room-group${occupiedRooms === 0 ? ' is-empty' : ''}" data-room-directory-group="occupied">
+              <header class="room-directory-group-head"><h4>Occupied rooms</h4><span data-room-group-count>${occupiedRooms}</span></header>
+              <div class="room-tile-grid">
+                ${inUseRooms.length===0 ? `<div class="empty">No occupied rooms right now.</div>` : inUseRooms.map(r => `
+                  <article class="room-item room-tile" data-room-name="${escapeAttr(r.name)}" data-room-building="${escapeAttr(r.building||'')}" data-room-floor="${escapeAttr(r.floor||'')}" data-room-search="${escapeAttr(roomAvailabilitySearchText(r))}">
+                    <div class="room-tile-head"><div class="room-item-summary"><div class="rname">${escapeAttr(r.name)}</div><div class="rloc">${[r.building,r.floor].filter(Boolean).map(escapeAttr).join(' · ')}</div><div class="room-item-occupant">In use by <strong>${escapeAttr(SERVER_USERS.find(u => String(u.id) === String(r.teacher_id))?.name || 'Unknown teacher')}</strong></div></div><span class="badge occupied">Occupied</span></div>
+                    <div class="room-item-actions"><button class="btn-sm" aria-label="View QR for ${escapeAttr(r.name)}" onclick="openQR('${r.id}')">${icon('qr')}QR code</button><button class="btn-sm danger room-delete-action" aria-label="Delete ${escapeAttr(r.name)}" title="Delete room" onclick="deleteRoom('${r.id}')">${icon('trash')}</button></div>
                   </article>
                 `).join('')}
               </div>
@@ -1241,6 +1244,64 @@ function renderAdminRooms(){
       `}
   </div>
   `;
+}
+function sortRoomItems(items){
+  const getValue = (item, field) => item?.dataset
+    ? item.dataset[`room${field[0].toUpperCase()}${field.slice(1)}`] || ''
+    : item?.[field] || '';
+  const compare = (a,b) => String(a || '').localeCompare(String(b || ''),undefined,{numeric:true,sensitivity:'base'});
+  return [...items].sort((a,b) => {
+    if(ROOM_DIRECTORY_SORT === 'name-desc') return compare(getValue(b,'name'),getValue(a,'name'));
+    if(ROOM_DIRECTORY_SORT === 'building') return compare(getValue(a,'building'),getValue(b,'building')) || compare(getValue(a,'floor'),getValue(b,'floor')) || compare(getValue(a,'name'),getValue(b,'name'));
+    if(ROOM_DIRECTORY_SORT === 'floor') return compare(getValue(a,'floor'),getValue(b,'floor')) || compare(getValue(a,'building'),getValue(b,'building')) || compare(getValue(a,'name'),getValue(b,'name'));
+    return compare(getValue(a,'name'),getValue(b,'name'));
+  });
+}
+function roomDirectorySortOptionsHtml(){
+  return [['name-asc','Room name (A–Z)'],['name-desc','Room name (Z–A)'],['building','Building'],['floor','Floor']]
+    .map(([value,label]) => `<option value="${value}" ${ROOM_DIRECTORY_SORT===value?'selected':''}>${label}</option>`).join('');
+}
+function setRoomDirectorySort(value){
+  const allowed = ['name-asc','name-desc','building','floor'];
+  ROOM_DIRECTORY_SORT = allowed.includes(value) ? value : 'name-asc';
+  document.querySelectorAll('.room-directory .room-tile-grid').forEach(grid => {
+    sortRoomItems([...grid.querySelectorAll(':scope > .room-tile')]).forEach(tile => grid.appendChild(tile));
+  });
+}
+function roomAvailabilitySearchText(room){
+  const assignedTeachers = SCHEDULES
+    .filter(schedule => String(schedule.room_id) === String(room.id))
+    .map(schedule => SERVER_USERS.find(user => String(user.id) === String(schedule.teacher_id))?.name);
+  const currentTeacher = SERVER_USERS.find(user => String(user.id) === String(room.teacher_id))?.name;
+  return [room.name,room.building,room.floor,room.status === 'occupied' ? 'occupied in use' : 'available vacant',currentTeacher,...assignedTeachers].filter(Boolean).join(' ');
+}
+function filterRoomDirectory(input){
+  const directory = input.closest('.room-directory');
+  if(!directory) return;
+  const query = input.value.trim().toLocaleLowerCase();
+  const groups = [...directory.querySelectorAll('[data-room-directory-group]')];
+  let total = 0;
+  let matches = 0;
+
+  groups.forEach(group => {
+    const rooms = [...group.querySelectorAll('[data-room-search]')];
+    total += rooms.length;
+    let groupMatches = 0;
+    rooms.forEach(room => {
+      const isMatch = !query || (room.dataset.roomSearch || '').toLocaleLowerCase().includes(query);
+      room.hidden = !isMatch;
+      if(isMatch) groupMatches++;
+    });
+    matches += groupMatches;
+    const groupCount = group.querySelector('[data-room-group-count]');
+    if(groupCount) groupCount.textContent = String(query ? groupMatches : rooms.length);
+    group.hidden = query ? groupMatches === 0 : false;
+  });
+
+  const resultCount = directory.querySelector('.room-directory-result-count');
+  if(resultCount) resultCount.textContent = query ? `${matches} of ${total} rooms` : `${total} rooms`;
+  const noResults = directory.querySelector('.room-directory-no-results');
+  if(noResults) noResults.hidden = !query || matches > 0;
 }
 async function addRoom(){
   const nameInput = document.getElementById('rm-name');
@@ -1728,6 +1789,9 @@ function renderScheduleGrid(editable){
   const scheduleRooms = VIEW.scheduleRoom
     ? buildingRooms.filter(r => String(r.id) === String(VIEW.scheduleRoom))
     : buildingRooms;
+  const scheduleQuery = String(VIEW.scheduleSearch || '').trim().toLocaleLowerCase();
+  const scheduleMatches = room => !scheduleQuery || scheduleRoomSearchText(room).toLocaleLowerCase().includes(scheduleQuery);
+  const matchingScheduleRooms = scheduleRooms.filter(scheduleMatches);
   const dates = weekDates();
   const now = manilaNow();
   const todayJsDay = new Date(`${now.date}T00:00:00Z`).getUTCDay();
@@ -1813,29 +1877,33 @@ function renderScheduleGrid(editable){
           const hasItems = allBlocks !== '';
           const classCount = fixedItems.length + bookedItems.length;
           const addBtn = editable ? `<button type="button" class="btn-sm mobile-schedule-add" onclick="openScheduleModal(${room.id}, ${dow}, null)">${icon('plus')}Add fixed class</button>` : '';
-          return `<article class="card mobile-schedule-room"><div class="mobile-schedule-room-head"><div class="mobile-schedule-room-name">${roomCell(room)}</div><span class="hint">${classCount} ${classCount === 1 ? 'class' : 'classes'}</span></div><div class="mobile-schedule-entries">${hasItems ? allBlocks : `<div class="mobile-schedule-empty">No classes scheduled</div>`}${addBtn}</div></article>`;
+          return `<article class="card mobile-schedule-room" data-schedule-room-search="${escapeAttr(scheduleRoomSearchText(room))}"${scheduleMatches(room)?'':' hidden'}><div class="mobile-schedule-room-head"><div class="mobile-schedule-room-name">${roomCell(room)}</div><span class="hint">${classCount} ${classCount === 1 ? 'class' : 'classes'}</span></div><div class="mobile-schedule-entries">${hasItems ? allBlocks : `<div class="mobile-schedule-empty">No classes scheduled</div>`}${addBtn}</div></article>`;
         }).join('')}
       </div>
     </div>`;
 
   return `
-    <div class="page-head schedule-page-head"><div><span class="eyebrow">WEEKLY PLANNER</span><h3>Fixed Schedule</h3><p>Filter by building or room to review the week's occupancy.</p></div></div>
+    <div class="page-head schedule-page-head"><div><span class="eyebrow">WEEKLY PLANNER</span><h3>Fixed Schedule</h3><p>Filter by building, room, or search to review the week's occupancy.</p></div></div>
     ${buildings.length === 0 ? `<div class="empty">No buildings yet.</div>` : `
-    <div class="schedule-filters">
-      <div class="field schedule-filter-field">
-        <label for="schedule-building-filter">Building</label>
-        <select id="schedule-building-filter" onchange="setScheduleBuilding(this.value)">
-          ${buildings.map(b => `<option value="${escapeAttr(b)}" ${b===VIEW.scheduleBuilding?'selected':''}>${escapeAttr(b)}</option>`).join('')}
-        </select>
+    <div class="schedule-filter-row">
+      <div class="schedule-filters">
+        <div class="field schedule-filter-field">
+          <label for="schedule-building-filter">Building</label>
+          <select id="schedule-building-filter" onchange="setScheduleBuilding(this.value)">
+            ${buildings.map(b => `<option value="${escapeAttr(b)}" ${b===VIEW.scheduleBuilding?'selected':''}>${escapeAttr(b)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field schedule-filter-field">
+          <label for="schedule-room-filter">Room number</label>
+          <select id="schedule-room-filter" onchange="setScheduleRoom(this.value)">
+            <option value="" ${!VIEW.scheduleRoom?'selected':''}>All rooms</option>
+            ${buildingRooms.map(room => `<option value="${escapeAttr(room.id)}" ${String(room.id)===String(VIEW.scheduleRoom)?'selected':''}>${escapeAttr(room.name)}</option>`).join('')}
+          </select>
+        </div>
       </div>
-      <div class="field schedule-filter-field">
-        <label for="schedule-room-filter">Room number</label>
-        <select id="schedule-room-filter" onchange="setScheduleRoom(this.value)">
-          <option value="" ${!VIEW.scheduleRoom?'selected':''}>All rooms</option>
-          ${buildingRooms.map(room => `<option value="${escapeAttr(room.id)}" ${String(room.id)===String(VIEW.scheduleRoom)?'selected':''}>${escapeAttr(room.name)}</option>`).join('')}
-        </select>
-      </div>
+      <div class="schedule-room-search"><label class="room-search-field">${icon('search')}<input type="search" aria-label="Search fixed schedule rooms" placeholder="Search rooms or teachers" value="${escapeAttr(VIEW.scheduleSearch||'')}" oninput="filterScheduleRooms(this)"/></label><span class="schedule-room-search-count" aria-live="polite">${scheduleQuery ? `${matchingScheduleRooms.length} of ${scheduleRooms.length} rooms` : `${scheduleRooms.length} rooms`}</span></div>
     </div>
+    <div class="schedule-room-no-results"${scheduleQuery && matchingScheduleRooms.length===0?'':' hidden'}>No rooms match this search in the selected view.</div>
 
     <div class="schedule-legend" aria-label="Schedule status legend">
       <span class="badge" style="background:#E2E2E2;color:#545454;">Fixed class</span>
@@ -1853,7 +1921,7 @@ function renderScheduleGrid(editable){
         </thead>
         <tbody>
           ${scheduleRooms.length === 0 ? `<tr><td colspan="8"><div class="empty" style="border:0;">No rooms in this building yet.</div></td></tr>` : scheduleRooms.map(room => `
-            <tr>
+            <tr data-schedule-room-search="${escapeAttr(scheduleRoomSearchText(room))}"${scheduleMatches(room)?'':' hidden'}>
               <td style="vertical-align:top;">${roomCell(room)}</td>
               ${DAY_NAMES.map((_, idx) => dayCell(room, idx)).join('')}
             </tr>
@@ -1864,6 +1932,33 @@ function renderScheduleGrid(editable){
     ${mobileSchedule}
     `}
   `;
+}
+function scheduleRoomSearchText(room){
+  const classes = SCHEDULES
+    .filter(schedule => String(schedule.room_id) === String(room.id))
+    .flatMap(schedule => [schedule.label,SERVER_USERS.find(user => String(user.id) === String(schedule.teacher_id))?.name]);
+  const reservations = RESERVATIONS
+    .filter(reservation => String(reservation.room_id) === String(room.id))
+    .map(reservation => reservation.teacher_name);
+  return [room.name,room.building,room.floor,...classes,...reservations].filter(Boolean).join(' ');
+}
+function filterScheduleRooms(input){
+  const section = input.closest('.manage-schedule-section');
+  if(!section) return;
+  const query = input.value.trim().toLocaleLowerCase();
+  VIEW.scheduleSearch = input.value;
+  const entries = [...section.querySelectorAll('[data-schedule-room-search]')];
+  entries.forEach(entry => {
+    entry.hidden = !!query && !(entry.dataset.scheduleRoomSearch || '').toLocaleLowerCase().includes(query);
+  });
+  const tableRows = [...section.querySelectorAll('.schedule-desktop tbody tr[data-schedule-room-search]')];
+  const roomRows = tableRows.length ? tableRows : [...section.querySelectorAll('.mobile-schedule-room[data-schedule-room-search]')];
+  const matches = roomRows.filter(row => !query || (row.dataset.scheduleRoomSearch || '').toLocaleLowerCase().includes(query)).length;
+  const total = roomRows.length;
+  const resultCount = section.querySelector('.schedule-room-search-count');
+  if(resultCount) resultCount.textContent = query ? `${matches} of ${total} rooms` : `${total} rooms`;
+  const noResults = section.querySelector('.schedule-room-no-results');
+  if(noResults) noResults.hidden = !query || matches > 0;
 }
 function setScheduleBuilding(b){ VIEW.scheduleBuilding = b; VIEW.scheduleRoom = ''; render(); }
 function setScheduleRoom(roomId){ VIEW.scheduleRoom = roomId; render(); }
@@ -2126,6 +2221,8 @@ function renderTeacher(){
 }
 function renderTeacherStatus(){
   const mine = myOccupiedRoom();
+  const availableRooms = sortRoomItems(ROOMS.filter(room => room.status !== 'occupied'));
+  const inUseRooms = sortRoomItems(ROOMS.filter(room => room.status === 'occupied'));
   return `
   <div class="teacher-status-page">
     <div class="page-head my-room-page-head"><div><span class="eyebrow">ROOM STATUS</span><h2>My Room</h2><p>Your current classroom and weekly schedule.</p></div></div>
@@ -2153,20 +2250,22 @@ function renderTeacherStatus(){
 
     <section class="room-directory my-room-directory" aria-labelledby="my-room-directory-title">
       <header class="room-directory-head"><div><span class="eyebrow">CAMPUS ROOMS</span><h3 id="my-room-directory-title">Room availability</h3><p>See which classrooms are free or currently in use.</p></div><span class="room-directory-total">${ROOMS.length} total</span></header>
+      <div class="room-directory-toolbar"><label class="room-search-field">${icon('search')}<input type="search" aria-label="Search rooms" placeholder="Room, building, floor or teacher" oninput="filterRoomDirectory(this)"/></label><label class="room-sort-field"><span>Sort</span><select aria-label="Sort rooms" onchange="setRoomDirectorySort(this.value)">${roomDirectorySortOptionsHtml()}</select></label><span class="room-directory-result-count" aria-live="polite">${ROOMS.length} rooms</span></div>
+      <div class="room-directory-no-results" hidden>No rooms match your search. Try a different name or location.</div>
       <div class="room-directory-grid">
-        <section class="room-directory-group available-room-group${ROOMS.filter(r=>r.status!=='occupied').length === 0 ? ' is-empty' : ''}">
-          <header class="room-directory-group-head"><h4>Available rooms</h4><span>${ROOMS.filter(r=>r.status!=='occupied').length}</span></header>
-          <div class="room-list">
-            ${ROOMS.filter(r=>r.status!=='occupied').length===0 ? `<div class="empty">No vacant rooms right now.</div>` : ROOMS.filter(r=>r.status!=='occupied').map(r=>{ const scheduled = isRoomFixedScheduledNow(r.id); return `
-              <article class="room-item"><div class="room-item-summary"><div class="rname">${escapeAttr(r.name)}</div><div class="rloc">${[r.building,r.floor].filter(Boolean).map(escapeAttr).join(' · ')}</div></div><span class="badge ${scheduled ? 'scheduled' : 'vacant'}">${scheduled ? 'Scheduled now' : 'Vacant'}</span></article>
+        <section class="room-directory-group available-room-group${ROOMS.filter(r=>r.status!=='occupied').length === 0 ? ' is-empty' : ''}" data-room-directory-group="available">
+          <header class="room-directory-group-head"><h4>Available rooms</h4><span data-room-group-count>${ROOMS.filter(r=>r.status!=='occupied').length}</span></header>
+          <div class="room-tile-grid">
+            ${availableRooms.length===0 ? `<div class="empty">No vacant rooms right now.</div>` : availableRooms.map(r=>{ const scheduled = isRoomFixedScheduledNow(r.id); return `
+              <article class="room-item room-tile" data-room-name="${escapeAttr(r.name)}" data-room-building="${escapeAttr(r.building||'')}" data-room-floor="${escapeAttr(r.floor||'')}" data-room-search="${escapeAttr(roomAvailabilitySearchText(r))}"><div class="room-tile-head"><div class="room-item-summary"><div class="rname">${escapeAttr(r.name)}</div><div class="rloc">${[r.building,r.floor].filter(Boolean).map(escapeAttr).join(' · ')}</div></div><span class="badge ${scheduled ? 'scheduled' : 'vacant'}">${scheduled ? 'Scheduled now' : 'Vacant'}</span></div></article>
             `; }).join('')}
           </div>
         </section>
-        <section class="room-directory-group occupied-room-group${ROOMS.filter(r=>r.status==='occupied').length === 0 ? ' is-empty' : ''}">
-          <header class="room-directory-group-head"><h4>Occupied rooms</h4><span>${ROOMS.filter(r=>r.status==='occupied').length}</span></header>
-          <div class="room-list">
-            ${ROOMS.filter(r=>r.status==='occupied').length===0 ? `<div class="empty">No occupied rooms right now.</div>` : ROOMS.filter(r=>r.status==='occupied').map(r=>`
-              <article class="room-item"><div class="room-item-summary"><div class="rname">${escapeAttr(r.name)}</div><div class="rloc">${[r.building,r.floor].filter(Boolean).map(escapeAttr).join(' · ')}</div><div class="room-item-occupant">In use by <strong>${escapeAttr(SERVER_USERS.find(u => String(u.id) === String(r.teacher_id))?.name || 'Unknown teacher')}</strong></div></div><span class="badge occupied">Occupied</span></article>
+        <section class="room-directory-group occupied-room-group${ROOMS.filter(r=>r.status==='occupied').length === 0 ? ' is-empty' : ''}" data-room-directory-group="occupied">
+          <header class="room-directory-group-head"><h4>Occupied rooms</h4><span data-room-group-count>${ROOMS.filter(r=>r.status==='occupied').length}</span></header>
+          <div class="room-tile-grid">
+            ${inUseRooms.length===0 ? `<div class="empty">No occupied rooms right now.</div>` : inUseRooms.map(r=>`
+              <article class="room-item room-tile" data-room-name="${escapeAttr(r.name)}" data-room-building="${escapeAttr(r.building||'')}" data-room-floor="${escapeAttr(r.floor||'')}" data-room-search="${escapeAttr(roomAvailabilitySearchText(r))}"><div class="room-tile-head"><div class="room-item-summary"><div class="rname">${escapeAttr(r.name)}</div><div class="rloc">${[r.building,r.floor].filter(Boolean).map(escapeAttr).join(' · ')}</div><div class="room-item-occupant">In use by <strong>${escapeAttr(SERVER_USERS.find(u => String(u.id) === String(r.teacher_id))?.name || 'Unknown teacher')}</strong></div></div><span class="badge occupied">Occupied</span></div></article>
             `).join('')}
           </div>
         </section>
