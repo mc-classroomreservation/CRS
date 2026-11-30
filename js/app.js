@@ -11,11 +11,12 @@ let ACTIVITY_LOGS = [];
 let FOLLOWS = [];
 let SCHEDULES = [];
 let PENDING_TEACHERS = [];
-let DATA_STATUS = { users:true };
+let DATA_STATUS = { users:true, reservations:false, schedules:false };
 
 let CURRENT_USER = null;
 let VIEW = { screen:'login', tab:null, err:'', notice:null, toast:null, confirm:null };
 let ROOM_DIRECTORY_SORT = 'name-asc';
+let RESERVATION_PICKER = { roomId:'', month:'', date:'', start:'', end:'' };
 let SCAN = { active:false, stream:null, raf:null };
 let AUTH_MODE = 'login'; // 'login' | 'register' | 'verify' | 'forgot' | 'reset'
 let REG_ROLE = 'student';
@@ -165,8 +166,10 @@ async function loadReservationsFromServer(){
     const response = await fetch(API_BASE + '/api/reservations');
     if(!response.ok) throw new Error('Failed to load reservations');
     RESERVATIONS = await response.json();
+    DATA_STATUS.reservations = true;
   }catch(error){
     console.error('Error loading reservations:', error);
+    DATA_STATUS.reservations = false;
   }
 }
 async function loadUsersFromServer(){
@@ -203,8 +206,10 @@ async function loadSchedulesFromServer(){
     const response = await fetch(API_BASE + '/api/schedules');
     if(!response.ok) throw new Error('Failed to load schedules');
     SCHEDULES = await response.json();
+    DATA_STATUS.schedules = true;
   }catch(error){
     console.error('Error loading schedules:', error);
+    DATA_STATUS.schedules = false;
   }
 }
 async function loadPendingTeachersFromServer(){
@@ -2276,116 +2281,297 @@ function renderTeacherStatus(){
 
 /* ----- reservations ----- */
 
-function timeOptionsHtml(){
-  let html = '<option value="">Select time</option>';
-  for(let m = 5 * 60; m <= 22 * 60; m += 5){
-    const h = Math.floor(m / 60), min = m % 60;
-    const value = String(h).padStart(2,'0') + ':' + String(min).padStart(2,'0');
-    const label = ((h % 12) || 12) + ':' + String(min).padStart(2,'0') + ' ' + (h < 12 ? 'AM' : 'PM');
-    html += `<option value="${value}">${label}</option>`;
+const RESERVATION_DAY_START = 5 * 60;
+const RESERVATION_DAY_END = 22 * 60;
+const RESERVATION_TIME_STEP = 5;
+
+function reservationAvailabilityDataReady(){
+  return DATA_STATUS.reservations === true && DATA_STATUS.schedules === true;
+}
+function reservationClockMinutes(value){
+  const match = String(value || '').match(/(\d{1,2}):(\d{2})/);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
+}
+function reservationClockValue(minutes){
+  return `${String(Math.floor(minutes / 60)).padStart(2,'0')}:${String(minutes % 60).padStart(2,'0')}`;
+}
+function reservationDateWeekday(date){
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return day === 0 ? 7 : day;
+}
+function reservationDateLabel(date, options={weekday:'long',month:'long',day:'numeric'}){
+  return new Intl.DateTimeFormat('en-US',{...options,timeZone:'UTC'}).format(new Date(`${date}T00:00:00Z`));
+}
+function reservationConflictsForDate(roomId,date){
+  if(!roomId || !date) return [];
+  const weekday = reservationDateWeekday(date);
+  const intervals = [];
+  SCHEDULES.filter(schedule => String(schedule.room_id) === String(roomId) && Number(schedule.day_of_week) === weekday).forEach(schedule => {
+    const start = reservationClockMinutes(schedule.start_time);
+    const end = reservationClockMinutes(schedule.end_time);
+    if(Number.isFinite(start) && Number.isFinite(end) && end > start) intervals.push({start,end,type:'fixed'});
+  });
+  const cancelledStatuses = new Set(['cancelled','canceled','rejected','declined','denied']);
+  RESERVATIONS.filter(reservation => String(reservation.room_id) === String(roomId) && String(reservation.start_time || '').slice(0,10) === date && !cancelledStatuses.has(String(reservation.status || '').toLowerCase())).forEach(reservation => {
+    const start = reservationClockMinutes(reservation.start_time);
+    const end = reservationClockMinutes(reservation.end_time);
+    if(Number.isFinite(start) && Number.isFinite(end) && end > start) intervals.push({start,end,type:'reservation'});
+  });
+  if(date === manilaNow().date){
+    const room = ROOMS.find(item => String(item.id) === String(roomId));
+    const now = reservationClockMinutes(manilaNow().time);
+    const knownActiveBlock = intervals.some(interval => interval.start <= now && interval.end > now);
+    if(room?.status === 'occupied' && Number.isFinite(now) && !knownActiveBlock){
+      intervals.push({start:now,end:RESERVATION_DAY_END,type:'occupied'});
+    }
   }
-  return html;
+  return intervals.sort((a,b) => a.start - b.start || a.end - b.end);
+}
+function reservationIntervalIsFree(start,end,intervals){
+  return end > start && !intervals.some(interval => start < interval.end && end > interval.start);
+}
+function reservationStartMinutes(roomId,date){
+  if(!roomId || !date || !reservationAvailabilityDataReady()) return [];
+  const intervals = reservationConflictsForDate(roomId,date);
+  let earliest = RESERVATION_DAY_START;
+  if(date === manilaNow().date){
+    const current = reservationClockMinutes(manilaNow().time);
+    if(Number.isFinite(current)) earliest = Math.max(earliest,Math.floor(current / RESERVATION_TIME_STEP) * RESERVATION_TIME_STEP + RESERVATION_TIME_STEP);
+  }
+  const starts = [];
+  for(let start=earliest; start + RESERVATION_TIME_STEP <= RESERVATION_DAY_END; start+=RESERVATION_TIME_STEP){
+    if(reservationIntervalIsFree(start,start + RESERVATION_TIME_STEP,intervals)) starts.push(start);
+  }
+  return starts;
+}
+function reservationEndMinutes(roomId,date,startValue){
+  const start = reservationClockMinutes(startValue);
+  if(!Number.isFinite(start) || !reservationStartMinutes(roomId,date).includes(start)) return [];
+  const intervals = reservationConflictsForDate(roomId,date);
+  const nextConflict = intervals.find(interval => interval.start > start);
+  const latest = Math.min(RESERVATION_DAY_END,nextConflict ? nextConflict.start : RESERVATION_DAY_END);
+  const ends = [];
+  for(let end=start + RESERVATION_TIME_STEP; end<=latest; end+=RESERVATION_TIME_STEP){
+    if(reservationIntervalIsFree(start,end,intervals)) ends.push(end);
+  }
+  return ends;
+}
+function reservationDateAvailability(roomId,date){
+  return {available:reservationStartMinutes(roomId,date).length > 0};
+}
+function ensureReservationPickerState(){
+  const today = manilaNow().date;
+  if(!RESERVATION_PICKER.month) RESERVATION_PICKER.month = today.slice(0,7);
+  if(!ROOMS.some(room => String(room.id) === String(RESERVATION_PICKER.roomId))){
+    RESERVATION_PICKER.roomId = ROOMS.length ? String(ROOMS[0].id) : '';
+    RESERVATION_PICKER.date = '';
+    RESERVATION_PICKER.start = '';
+    RESERVATION_PICKER.end = '';
+  }
+  if(RESERVATION_PICKER.date){
+    if(RESERVATION_PICKER.date < today || !reservationDateAvailability(RESERVATION_PICKER.roomId,RESERVATION_PICKER.date).available){
+      RESERVATION_PICKER.date = '';
+      RESERVATION_PICKER.start = '';
+      RESERVATION_PICKER.end = '';
+    }else{
+      const starts = reservationStartMinutes(RESERVATION_PICKER.roomId,RESERVATION_PICKER.date).map(reservationClockValue);
+      if(!starts.includes(RESERVATION_PICKER.start)){
+        RESERVATION_PICKER.start = '';
+        RESERVATION_PICKER.end = '';
+      }else if(!reservationEndMinutes(RESERVATION_PICKER.roomId,RESERVATION_PICKER.date,RESERVATION_PICKER.start).map(reservationClockValue).includes(RESERVATION_PICKER.end)){
+        RESERVATION_PICKER.end = '';
+      }
+    }
+  }
+}
+function renderReservationCalendar(){
+  const [year,month] = RESERVATION_PICKER.month.split('-').map(Number);
+  const firstDate = new Date(Date.UTC(year,month-1,1));
+  const firstWeekday = firstDate.getUTCDay();
+  const daysInMonth = new Date(Date.UTC(year,month,0)).getUTCDate();
+  const cellCount = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
+  const today = manilaNow().date;
+  const monthLabel = new Intl.DateTimeFormat('en-US',{month:'long',year:'numeric',timeZone:'UTC'}).format(firstDate);
+  const previousMonth = new Date(Date.UTC(year,month-2,1)).toISOString().slice(0,7);
+  const canGoBack = previousMonth >= today.slice(0,7);
+  const weekdays = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  const cells = [];
+  let availableDateCount = 0;
+  for(let index=0; index<cellCount; index++){
+    const day = index - firstWeekday + 1;
+    if(day < 1 || day > daysInMonth){ cells.push('<span class="reservation-calendar-blank" aria-hidden="true"></span>'); continue; }
+    const date = `${RESERVATION_PICKER.month}-${String(day).padStart(2,'0')}`;
+    const isPast = date < today;
+    const available = !isPast && reservationDateAvailability(RESERVATION_PICKER.roomId,date).available;
+    if(available) availableDateCount++;
+    const selected = RESERVATION_PICKER.date === date;
+    const stateClass = isPast ? ' is-past' : available ? ' is-available' : ' is-unavailable';
+    const dateDescription = `${reservationDateLabel(date)}, ${isPast ? 'past date' : available ? 'available' : reservationAvailabilityDataReady() ? 'no available times' : 'availability unavailable'}`;
+    cells.push(`<button type="button" class="reservation-date-day${stateClass}${selected?' is-selected':''}${date===today?' is-today':''}" data-date="${date}" aria-label="${escapeAttr(dateDescription)}" aria-pressed="${selected}" title="${escapeAttr(isPast?'Past date':available?'Available':reservationAvailabilityDataReady()?'No available times':'Availability unavailable')}" ${isPast || !available?'disabled':''} onclick="selectReservationDate('${date}')"><span>${day}</span></button>`);
+  }
+  const emptyMessage = !reservationAvailabilityDataReady()
+    ? 'Room availability could not be loaded. Reconnect and return to this page to try again.'
+    : 'No open times for this room this month. Try another month or room.';
+  return `
+    <section class="reservation-date-panel" aria-labelledby="reservation-calendar-title">
+      <div class="reservation-calendar-head"><div><h3 id="reservation-calendar-title">Choose a date</h3><p>Only dates with an open time can be selected.</p></div><div class="reservation-month-nav"><button id="reservation-month-prev" type="button" aria-label="Previous month" ${canGoBack?'':'disabled'} onclick="shiftReservationMonth(-1)">‹</button><strong>${monthLabel}</strong><button id="reservation-month-next" type="button" aria-label="Next month" onclick="shiftReservationMonth(1)">›</button></div></div>
+      <div class="reservation-calendar-weekdays" aria-hidden="true">${weekdays.map((name,index)=>`<span aria-label="${name}">${['S','M','T','W','T','F','S'][index]}</span>`).join('')}</div>
+      <div class="reservation-calendar-grid">${cells.join('')}</div>
+      ${availableDateCount===0 ? `<p class="reservation-month-empty">${emptyMessage}</p>` : ''}
+      <div class="reservation-calendar-key"><span><i class="available" aria-hidden="true"></i>Available</span><span><i class="unavailable" aria-hidden="true"></i>${reservationAvailabilityDataReady()?'Fully booked':'Unavailable'}</span></div>
+    </section>`;
+}
+function reservationTimeOptionsHtml(options,placeholder,selected=''){
+  return `<option value="">${placeholder}</option>${options.map(minutes=>{
+    const value = reservationClockValue(minutes);
+    return `<option value="${value}" ${value===selected?'selected':''}>${formatTime12(value)}</option>`;
+  }).join('')}`;
+}
+function renderReservationPicker(){
+  ensureReservationPickerState();
+  const state = RESERVATION_PICKER;
+  const starts = state.date ? reservationStartMinutes(state.roomId,state.date) : [];
+  const ends = state.start ? reservationEndMinutes(state.roomId,state.date,state.start) : [];
+  const endValues = ends.map(reservationClockValue);
+  return `
+    <div class="reservation-picker-layout">
+      ${renderReservationCalendar()}
+      <section class="reservation-times-panel" aria-labelledby="reservation-times-title">
+        <div class="reservation-times-head"><span class="eyebrow">OPEN SLOTS</span><h3 id="reservation-times-title">Choose a time</h3><p>Times are in Manila time, in 5-minute steps. End times stop at the next class or reservation.</p></div>
+        ${state.date ? `<div class="reservation-selected-date">${icon('calendar')}<span>${reservationDateLabel(state.date,{weekday:'short',month:'short',day:'numeric',year:'numeric'})}</span></div>
+          <div class="reservation-time-fields">
+            <div class="field"><label for="reservation-start">Starts at</label><select id="reservation-start" required onchange="setReservationStart(this.value)">${reservationTimeOptionsHtml(starts,'Choose start time',state.start)}</select></div>
+            <div class="field"><label for="reservation-end">Ends at</label><select id="reservation-end" required ${state.start?'':'disabled'} onchange="setReservationEnd(this.value)">${reservationTimeOptionsHtml(ends,'Choose end time',state.end)}</select></div>
+          </div>
+          ${state.start && endValues.length===0 ? `<p class="reservation-no-times">No time remains after this start. Choose another start time.</p>` : ''}`
+          : `<div class="reservation-time-empty">${icon('clock')}<span>${reservationAvailabilityDataReady() ? 'Pick an available date to see its open start and end times.' : 'Room availability could not be loaded. Reconnect and reload to choose an open date.'}</span></div>`}
+      </section>
+    </div>
+    <input type="hidden" id="reservation-date" value="${escapeAttr(state.date)}">`;
+}
+function updateReservationPicker(focusId=''){
+  const picker = document.getElementById('reservation-picker');
+  if(picker) picker.innerHTML = renderReservationPicker();
+  const submit = document.getElementById('reservation-submit');
+  if(submit) submit.disabled = !(RESERVATION_PICKER.roomId && RESERVATION_PICKER.date && RESERVATION_PICKER.start && RESERVATION_PICKER.end);
+  const message = document.getElementById('reservation-message');
+  if(message) message.innerHTML = '';
+  if(focusId){
+    const target = focusId.startsWith('[') ? document.querySelector(focusId) : document.getElementById(focusId);
+    target?.focus();
+  }
+}
+function setReservationRoom(roomId){
+  RESERVATION_PICKER.roomId = String(roomId || '');
+  RESERVATION_PICKER.date = '';
+  RESERVATION_PICKER.start = '';
+  RESERVATION_PICKER.end = '';
+  updateReservationPicker();
+}
+function shiftReservationMonth(amount){
+  const [year,month] = RESERVATION_PICKER.month.split('-').map(Number);
+  const next = new Date(Date.UTC(year,month-1+amount,1));
+  RESERVATION_PICKER.month = next.toISOString().slice(0,7);
+  RESERVATION_PICKER.date = '';
+  RESERVATION_PICKER.start = '';
+  RESERVATION_PICKER.end = '';
+  updateReservationPicker(amount < 0 ? 'reservation-month-prev' : 'reservation-month-next');
+}
+function selectReservationDate(date){
+  RESERVATION_PICKER.date = date;
+  RESERVATION_PICKER.month = date.slice(0,7);
+  RESERVATION_PICKER.start = '';
+  RESERVATION_PICKER.end = '';
+  updateReservationPicker(`[data-date="${date}"]`);
+}
+function setReservationStart(value){
+  RESERVATION_PICKER.start = String(value || '');
+  RESERVATION_PICKER.end = '';
+  updateReservationPicker('reservation-start');
+}
+function setReservationEnd(value){
+  RESERVATION_PICKER.end = String(value || '');
+  updateReservationPicker('reservation-end');
 }
 
 function renderTeacherReservations(){
+  ensureReservationPickerState();
   const myReservations = RESERVATIONS.filter(r => String(r.teacher_id) === String(CURRENT_USER.id) && ['pending','approved'].includes(r.status) && r.type !== 'walk-in');
   return `
-    <div class="page-head">
-      <h2>Reservations</h2>
-      <p>Reserve a classroom for a specific date and time.</p>
-    </div>
+    <div class="teacher-reservations-page">
+      <div class="page-head reservation-page-head"><div><span class="eyebrow">CLASSROOM BOOKING</span><h2>Reservations</h2><p>Choose an open date and time for a room.</p></div></div>
 
-    <form class="card" onsubmit="event.preventDefault();createReservation()">
-      <div class="field">
-        <label>Room</label>
-        <select id="reservation-room">
-          ${ROOMS.map(r => `
-            <option value="${r.id}">
-              ${r.name} — ${r.building} · ${r.floor}
-            </option>
-          `).join('')}
-        </select>
+      <section class="card reservation-create-card">
+        <form class="reservation-create-form" onsubmit="event.preventDefault();createReservation()">
+          <div class="field reservation-room-field">
+            <label for="reservation-room">Room</label>
+            <select id="reservation-room" ${ROOMS.length?'':'disabled'} onchange="setReservationRoom(this.value)">
+              ${ROOMS.length ? ROOMS.map(r => `<option value="${escapeAttr(r.id)}" ${String(r.id)===String(RESERVATION_PICKER.roomId)?'selected':''}>${escapeAttr(r.name)} — ${escapeAttr([r.building,r.floor].filter(Boolean).join(' · '))}</option>`).join('') : '<option value="">No rooms are available</option>'}
+            </select>
+          </div>
+          <div id="reservation-picker">${renderReservationPicker()}</div>
+          <button class="btn-sm primary reservation-submit" id="reservation-submit" type="submit" ${RESERVATION_PICKER.roomId && RESERVATION_PICKER.date && RESERVATION_PICKER.start && RESERVATION_PICKER.end?'':'disabled'}>${icon('calendar')}Reserve room</button>
+        </form>
+      </section>
+
+      <div id="reservation-message"></div>
+
+      <div class="page-head reservation-list-head"><div><h2>My Reservations</h2><p>Your submitted classroom reservations.</p></div></div>
+      <p class="hint reservation-scan-note">Once you've reserved a room, scan its QR code at your scheduled time to check in. <a onclick="goTab('scan')">Scan QR</a></p>
+
+      <div id="reservation-list" class="card">
+        ${myReservations.length === 0
+          ? `<div class="empty">No reservations yet.</div>`
+          : `<div class="reservation-list">${myReservations
+              .map(r => `
+                <article class="reservation-item">
+                  <div class="row-between"><strong class="reservation-title">${escapeAttr(r.room_name)}</strong></div>
+                  <div class="reservation-meta">${new Date(r.start_time).toLocaleString()} — ${new Date(r.end_time).toLocaleTimeString()}</div>
+                  <div class="action-row">
+                    ${(r.status === 'pending' || r.status === 'approved')
+                      ? `<button class="btn-sm danger" onclick="cancelReservation(${r.id})">${icon('close')}Cancel reservation</button>`
+                      : ''}
+                  </div>
+                </article>
+              `).join('')}</div>`
+        }
       </div>
-
-      <div class="field">
-        <label>Date</label>
-        <input type="date" id="reservation-date" min="${dateForInput()}" value="${dateForInput()}" required>
-      </div>
-
-      <div class="inline-form">
-        <div class="field">
-          <label>Start time</label>
-          <select id="reservation-start" required>${timeOptionsHtml()}</select>
-        </div>
-
-        <div class="field">
-          <label>End time</label>
-          <select id="reservation-end" required>${timeOptionsHtml()}</select>
-        </div>
-      </div>
-
-      <button class="btn-sm primary" type="submit">${icon('calendar')}Reserve room</button>
-    </form>
-
-    <div id="reservation-message"></div>
-
-    <div class="page-head" style="margin-top:28px;">
-      <h2>My Reservations</h2>
-      <p>Your submitted classroom reservations.</p>
-    </div>
-
-    <p class="hint" style="margin-bottom:16px;font-size:13px;">
-      Once you've reserved a room, scan its QR code at your scheduled time to check in.
-      <a onclick="goTab('scan')" style="margin-left:6px;color:var(--brass);font-weight:600;cursor:pointer;">Scan QR</a>
-    </p>
-
-    <div id="reservation-list" class="card">
-      ${myReservations.length === 0
-        ? `<div class="empty">No reservations yet.</div>`
-        : `<div class="reservation-list">${myReservations
-            .map(r => `
-              <article class="reservation-item">
-                <div class="row-between"><strong class="reservation-title">${r.room_name}</strong></div>
-                <div class="reservation-meta">${new Date(r.start_time).toLocaleString()} — ${new Date(r.end_time).toLocaleTimeString()}</div>
-                <div class="action-row">
-                  ${(r.status === 'pending' || r.status === 'approved')
-                    ? `<button class="btn-sm danger" onclick="cancelReservation(${r.id})">${icon('close')}Cancel reservation</button>`
-                    : ''}
-                </div>
-              </article>
-            `).join('')}</div>`
-      }
     </div>
   `;
-}
-function focusReservationRoom(){
-  const el = document.getElementById('reservation-room');
-  if(el){ el.scrollIntoView({ behavior:'smooth', block:'center' }); el.focus(); }
 }
 async function createReservation(){
   const roomInput = document.getElementById('reservation-room');
   const dateInput = document.getElementById('reservation-date');
   const startInput = document.getElementById('reservation-start');
   const endInput = document.getElementById('reservation-end');
-  const roomId = roomInput.value;
-  const date = dateInput.value;
-  const start = startInput.value;
-  const end = endInput.value;
+  const roomId = roomInput?.value || '';
+  const date = dateInput?.value || '';
+  const start = startInput?.value || '';
+  const end = endInput?.value || '';
 
   if(!roomId || !date || !start || !end){
-    const firstMissing = [roomInput,dateInput,startInput,endInput].find(input => !input.value);
-    firstMissing?.reportValidity();
-    firstMissing?.focus();
+    const message = !roomId ? 'Choose a room to continue.' : !date ? 'Choose an available date to continue.' : !start ? 'Choose an available start time.' : 'Choose an available end time.';
+    setInlineMessage('reservation-message','warn',message);
+    const target = !roomId ? roomInput : !date ? document.getElementById('reservation-calendar-title') : !start ? startInput : endInput;
+    target?.focus();
+    return;
+  }
+
+  const availableStarts = reservationStartMinutes(roomId,date).map(reservationClockValue);
+  const availableEnds = reservationEndMinutes(roomId,date,start).map(reservationClockValue);
+  if(!availableStarts.includes(start) || !availableEnds.includes(end)){
+    RESERVATION_PICKER.start = '';
+    RESERVATION_PICKER.end = '';
+    updateReservationPicker('reservation-start');
+    setInlineMessage('reservation-message','warn','That time is no longer open. Choose from the updated availability.');
     return;
   }
 
   const startTime = `${date} ${start}:00`;
   const endTime = `${date} ${end}:00`;
-  if(new Date(endTime) <= new Date(startTime)){
-    endInput.setCustomValidity('End time must be later than the start time.');
-    endInput.reportValidity();
-    endInput.setCustomValidity('');
-    endInput.focus();
+  if(reservationClockMinutes(end) <= reservationClockMinutes(start)){
+    setInlineMessage('reservation-message','warn','The end time must be later than the start time.');
+    endInput?.focus();
     return;
   }
   try{
@@ -2396,14 +2582,19 @@ async function createReservation(){
     });
     const data = await response.json();
     if(!response.ok){
+      await Promise.all([loadReservationsFromServer(),loadSchedulesFromServer()]);
+      updateReservationPicker();
       if(data.scheduleConflict){
-        setInlineMessage('reservation-message', 'warn', `This room has a fixed sched at ${formatTime12(data.schedule_start)} – ${formatTime12(data.schedule_end)}${data.label ? ` (${data.label})` : ''}.<br><button type="button" class="btn-sm" style="margin-top:8px;" onclick="focusReservationRoom()">Find another room and adjust reservation</button>`);
+        setInlineMessage('reservation-message', 'warn', `This room has a fixed class at ${formatTime12(data.schedule_start)} – ${formatTime12(data.schedule_end)}${data.label ? ` (${escapeAttr(data.label)})` : ''}. Choose another open time or room.`);
       }else{
         setInlineMessage('reservation-message', 'warn', data.error || 'That room is already reserved during this time.');
       }
       return;
     }
     await loadReservationsFromServer();
+    RESERVATION_PICKER.date = '';
+    RESERVATION_PICKER.start = '';
+    RESERVATION_PICKER.end = '';
     notifyUpdate('Your reservation is confirmed.', 'success', 'Reservation confirmed');
   }catch(error){
     console.error('CREATE RESERVATION ERROR:', error);
