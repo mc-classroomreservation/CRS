@@ -471,7 +471,7 @@ function renderRegisterForm(){
     </div>
     <div class="field"><label>Complete Name${errMark('name')}</label><input id="rg-name" value="${escapeAttr(REG_DRAFT.name)}" placeholder="Juan Dela Cruz" autocomplete="name" required/></div>
     <div class="field"><label>${REG_ROLE==='student' ? 'Institutional Email' : 'Email'}${errMark('email')}</label><input id="rg-email" type="email" value="${escapeAttr(REG_DRAFT.email)}" placeholder="${REG_ROLE==='student' ? 'e.g. juandelacruz@mabinicolleges.edu.ph' : 'e.g. juan.delacruz@email.com'}" autocomplete="email" autocapitalize="none" autocorrect="off" required/></div>
-    ${REG_ROLE==='teacher' ? `<div class="field"><label>Class Subject${errMark('subject')}</label><input id="rg-subject" value="${escapeAttr(REG_DRAFT.subject)}" placeholder="e.g. Mathematics" required/></div>` : ''}
+    ${REG_ROLE==='teacher' ? `<div class="field"><label>Department${errMark('subject')}</label><input id="rg-subject" value="${escapeAttr(REG_DRAFT.subject)}" placeholder="e.g. College of Nursing" required/></div>` : ''}
         <div class="field"><label>Password${errMark('password')}</label>
       <div class="pw-wrap">
         <input id="rg-pass" type="password" value="${escapeAttr(REG_DRAFT.password)}" placeholder="Create a password" autocomplete="new-password" required/>
@@ -1041,7 +1041,7 @@ function renderInformation(){
         <div class="field"><label for="profile-block">Block</label><input id="profile-block" value="${escapeAttr(user.block || '')}" placeholder="e.g. A" autocapitalize="characters" required></div>
       </div>`
     : user.role === 'teacher'
-      ? `<div class="field"><label for="profile-subject">Class subject</label><input id="profile-subject" value="${escapeAttr(user.class_subject || '')}" placeholder="e.g. Mathematics" required></div>`
+      ? `<div class="field"><label for="profile-subject">Department</label><input id="profile-subject" value="${escapeAttr(user.class_subject || '')}" placeholder="e.g. College of Nursing" required></div>`
       : '';
 
   return `
@@ -1494,7 +1494,7 @@ function renderPersonModal(){
   if(!person) return '';
   const details = [];
   if(person.username) details.push(['Email', person.username]);
-  if(person.role === 'teacher' && person.class_subject) details.push(['Subject', person.class_subject]);
+  if(person.role === 'teacher' && person.class_subject) details.push(['Department', person.class_subject]);
   if(person.role === 'student'){
     if(person.student_id) details.push(['Student ID', person.student_id]);
     if(person.course) details.push(['Course', person.course]);
