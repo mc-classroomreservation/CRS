@@ -1184,72 +1184,62 @@ function renderAdminRooms(){
   const occupiedRooms = rooms.filter(room => room.status === 'occupied').length;
 
   return `
-  <div class="page-head">
-    <h2>Manage Rooms</h2>
-    <p>Add rooms and print their QR codes for the door.</p>
-  </div>
-
-  <div class="overview" aria-label="Room summary">
-    <div class="overview-item"><span class="overview-label">All rooms</span><strong class="overview-value">${rooms.length}</strong></div>
-    <div class="overview-item available"><span class="overview-label">Available</span><strong class="overview-value">${vacantRooms}</strong></div>
-    <div class="overview-item in-use"><span class="overview-label">In use</span><strong class="overview-value">${occupiedRooms}</strong></div>
-  </div>
-
-  <form class="card inline-form" onsubmit="event.preventDefault();addRoom()">
-    <div class="field">
-      <label>Room name</label>
-      <input id="rm-name" placeholder="Room 303" required/>
+  <div class="manage-rooms-page">
+    <div class="page-head manage-rooms-head">
+      <div><span class="eyebrow">ROOM OPERATIONS</span><h2>Manage Rooms</h2><p>Organize classrooms, schedules, and door QR codes.</p></div>
     </div>
-    <div class="field">
-      <label>Building</label>
-      <input id="rm-bldg" placeholder="Main Building"/>
-    </div>
-    <div class="field">
-      <label>Floor</label>
-      <input id="rm-floor" placeholder="3rd Floor"/>
-    </div>
-    <button class="btn-sm primary" type="submit">${icon('plus')}Add room</button>
-  </form>
 
-  ${rooms.length === 0
-    ? `<div class="empty">No rooms yet. Add your first room above.</div>`
-    : `
-      ${renderScheduleGrid(true)}
-      <div class="page-head" id="vacant-rooms-section" style="margin-top:26px;"><h3 style="font-size:16px;">Vacant rooms</h3></div>
-      <div class="room-list">
-        ${rooms.filter(r=>r.status!=='occupied').length===0 ? `<div class="empty">No vacant rooms right now.</div>` : rooms.filter(r=>r.status!=='occupied').map(r => { const scheduled = isRoomFixedScheduledNow(r.id); return `
-          <div class="room-item">
-            <div class="row-between">
-              <div class="rname">${r.name}</div>
-              <span class="badge" style="${scheduled ? 'background:#E2E2E2;color:#545454;' : 'background:var(--vacant-bg);color:var(--vacant);'}">${scheduled ? 'Scheduled now' : 'Vacant'}</span>
-            </div>
-            <div class="rloc">${r.building} · ${r.floor}</div>
-            <div style="display:flex;gap:6px;margin-top:10px;">
-              <button class="btn-sm" onclick="openQR('${r.id}')">${icon('qr')}View QR</button>
-              <button class="btn-sm danger" onclick="deleteRoom('${r.id}')">${icon('trash')}Delete</button>
-            </div>
+    <div class="overview manage-room-overview" aria-label="Room summary">
+      <div class="overview-item"><span class="overview-label">All rooms</span><strong class="overview-value">${rooms.length}</strong><span class="overview-detail">registered</span></div>
+      <div class="overview-item available"><span class="overview-label">Available</span><strong class="overview-value">${vacantRooms}</strong><span class="overview-detail">ready to use</span></div>
+      <div class="overview-item in-use"><span class="overview-label">In use</span><strong class="overview-value">${occupiedRooms}</strong><span class="overview-detail">currently occupied</span></div>
+    </div>
+
+    <section class="card manage-room-create" aria-labelledby="manage-room-create-title">
+      <div class="manage-room-create-copy"><span class="eyebrow">ROOM SETUP</span><h3 id="manage-room-create-title">Add a room</h3><p>Enter the room details to add it to the schedule and create its QR code.</p></div>
+      <form class="inline-form manage-room-form" onsubmit="event.preventDefault();addRoom()">
+        <div class="field"><label for="rm-name">Room name</label><input id="rm-name" placeholder="Room 303" required/></div>
+        <div class="field"><label for="rm-bldg">Building</label><input id="rm-bldg" placeholder="Main Building"/></div>
+        <div class="field"><label for="rm-floor">Floor</label><input id="rm-floor" placeholder="3rd Floor"/></div>
+        <button class="btn-sm primary" type="submit">${icon('plus')}Add room</button>
+      </form>
+    </section>
+
+    ${rooms.length === 0
+      ? `<div class="empty manage-room-empty">No rooms yet. Add your first room above.</div>`
+      : `
+        <section class="manage-schedule-section" aria-label="Fixed room schedule">${renderScheduleGrid(true)}</section>
+        <section class="room-directory admin-room-directory" aria-labelledby="admin-room-directory-title">
+          <header class="room-directory-head"><div><span class="eyebrow">ROOM DIRECTORY</span><h3 id="admin-room-directory-title">Room status</h3><p>Quick access to room QR codes and current occupancy.</p></div><span class="room-directory-total">${rooms.length} total</span></header>
+          <div class="room-directory-grid">
+            <section class="room-directory-group available-room-group${vacantRooms === 0 ? ' is-empty' : ''}">
+              <header class="room-directory-group-head"><h4>Available rooms</h4><span>${vacantRooms}</span></header>
+              <div class="room-list">
+                ${rooms.filter(r=>r.status!=='occupied').length===0 ? `<div class="empty">No vacant rooms right now.</div>` : rooms.filter(r=>r.status!=='occupied').map(r => { const scheduled = isRoomFixedScheduledNow(r.id); return `
+                  <article class="room-item">
+                    <div class="room-item-summary"><div class="rname">${escapeAttr(r.name)}</div><div class="rloc">${[r.building,r.floor].filter(Boolean).map(escapeAttr).join(' · ')}</div></div>
+                    <span class="badge ${scheduled ? 'scheduled' : 'vacant'}">${scheduled ? 'Scheduled now' : 'Vacant'}</span>
+                    <div class="room-item-actions"><button class="btn-sm" onclick="openQR('${r.id}')">${icon('qr')}View QR</button><button class="btn-sm danger" onclick="deleteRoom('${r.id}')">${icon('trash')}Delete</button></div>
+                  </article>
+                `; }).join('')}
+              </div>
+            </section>
+            <section class="room-directory-group occupied-room-group${occupiedRooms === 0 ? ' is-empty' : ''}">
+              <header class="room-directory-group-head"><h4>Occupied rooms</h4><span>${occupiedRooms}</span></header>
+              <div class="room-list">
+                ${rooms.filter(r=>r.status==='occupied').length===0 ? `<div class="empty">No occupied rooms right now.</div>` : rooms.filter(r=>r.status==='occupied').map(r => `
+                  <article class="room-item">
+                    <div class="room-item-summary"><div class="rname">${escapeAttr(r.name)}</div><div class="rloc">${[r.building,r.floor].filter(Boolean).map(escapeAttr).join(' · ')}</div><div class="room-item-occupant">In use by <strong>${escapeAttr(SERVER_USERS.find(u => String(u.id) === String(r.teacher_id))?.name || 'Unknown teacher')}</strong></div></div>
+                    <span class="badge occupied">Occupied</span>
+                    <div class="room-item-actions"><button class="btn-sm" onclick="openQR('${r.id}')">${icon('qr')}View QR</button><button class="btn-sm danger" onclick="deleteRoom('${r.id}')">${icon('trash')}Delete</button></div>
+                  </article>
+                `).join('')}
+              </div>
+            </section>
           </div>
-        `; }).join('')}
-      </div>
-
-      <div class="page-head" style="margin-top:26px;"><h3 style="font-size:16px;">Occupied rooms</h3></div>
-      <div class="room-list">
-        ${rooms.filter(r=>r.status==='occupied').length===0 ? `<div class="empty">No occupied rooms right now.</div>` : rooms.filter(r=>r.status==='occupied').map(r => `
-          <div class="room-item">
-            <div class="row-between">
-              <div class="rname">${r.name}</div>
-              <span class="badge occupied">Occupied</span>
-            </div>
-            <div class="rloc">${r.building} · ${r.floor}</div>
-            <div class="hint">In use by ${SERVER_USERS.find(u => String(u.id) === String(r.teacher_id))?.name || 'Unknown teacher'}</div>
-            <div style="display:flex;gap:6px;margin-top:10px;">
-              <button class="btn-sm" onclick="openQR('${r.id}')">${icon('qr')}View QR</button>
-              <button class="btn-sm danger" onclick="deleteRoom('${r.id}')">${icon('trash')}Delete</button>
-            </div>
-          </div>
-        `).join('')}
-      </div>
-    `}
+        </section>
+      `}
+  </div>
   `;
 }
 async function addRoom(){
@@ -1650,7 +1640,83 @@ function scheduleTimeRange(start, end){
   return `<span class="sched-time-start">${formatTime12(start)}</span><span class="sched-time-dash" aria-hidden="true">–</span><span class="sched-time-end">${formatTime12(end)}</span>`;
 }
 
+function renderTeacherFixedSchedule(){
+  const teacherId = String(CURRENT_USER.id);
+  const teacherSchedules = SCHEDULES
+    .filter(schedule => String(schedule.teacher_id) === teacherId)
+    .sort((a,b) => Number(a.day_of_week) - Number(b.day_of_week) || String(a.start_time).localeCompare(String(b.start_time)));
+  const roomIds = new Set(teacherSchedules.map(schedule => String(schedule.room_id)));
+  const assignedRooms = ROOMS
+    .filter(room => roomIds.has(String(room.id)))
+    .sort((a,b) => String(a.building || '').localeCompare(String(b.building || '')) || String(a.name || '').localeCompare(String(b.name || '')));
+  const otherRooms = ROOMS
+    .filter(room => !roomIds.has(String(room.id)))
+    .sort((a,b) => String(a.building || '').localeCompare(String(b.building || '')) || String(a.name || '').localeCompare(String(b.name || '')));
+  const totalClasses = teacherSchedules.length;
+  const today = manilaNow();
+  const todayJsDay = new Date(`${today.date}T00:00:00Z`).getUTCDay();
+  const defaultDay = ((todayJsDay + 6) % 7) + 1;
+
+  return `
+    <section class="teacher-fixed-schedule">
+      <header class="teacher-fixed-head">
+        <div>
+          <h3>Fixed Schedule</h3>
+          <p>Your rooms are sorted by building, with classes grouped by day and time.</p>
+        </div>
+        <div class="teacher-fixed-stats" aria-label="Your fixed schedule totals">
+          <span><strong>${assignedRooms.length}</strong> ${assignedRooms.length === 1 ? 'room' : 'rooms'}</span>
+          <span><strong>${totalClasses}</strong> ${totalClasses === 1 ? 'class' : 'classes'}</span>
+        </div>
+      </header>
+      ${assignedRooms.length === 0 ? `
+        <div class="empty teacher-fixed-empty">No rooms have a fixed schedule assigned to you yet.</div>
+      ` : `
+            <div class="teacher-assigned-room-grid">
+              ${assignedRooms.map(room => {
+                const roomSchedules = teacherSchedules.filter(schedule => String(schedule.room_id) === String(room.id));
+                const dayNumbers = [...new Set(roomSchedules.map(schedule => Number(schedule.day_of_week)))].filter(day => day >= 1 && day <= 7).sort((a,b) => a-b);
+                return `
+                  <article class="card teacher-assigned-room">
+                    <header class="teacher-assigned-room-head">
+                      <div><h5>${escapeAttr(room.name)}</h5><p>${[room.building, room.floor].filter(Boolean).map(escapeAttr).join(' · ')}</p></div>
+                      <span class="teacher-room-class-count">${roomSchedules.length} ${roomSchedules.length === 1 ? 'class' : 'classes'}</span>
+                    </header>
+                    <div class="teacher-assigned-days">
+                      ${dayNumbers.map(dayNumber => {
+                        const daySchedules = roomSchedules
+                          .filter(schedule => Number(schedule.day_of_week) === dayNumber)
+                          .sort((a,b) => String(a.start_time).localeCompare(String(b.start_time)));
+                        return `
+                          <section class="teacher-assigned-day">
+                            <div class="teacher-assigned-day-label"><strong>${DAY_NAMES[dayNumber-1]}</strong><span>${daySchedules.length} ${daySchedules.length === 1 ? 'class' : 'classes'}</span></div>
+                            <div class="teacher-assigned-day-classes">
+                              ${daySchedules.map(schedule => {
+                                const label = schedule.label && schedule.label.trim().toLowerCase() !== String(CURRENT_USER.name || '').trim().toLowerCase() ? schedule.label : 'Fixed class';
+                                return `<button type="button" class="teacher-assigned-class" aria-label="Edit ${DAY_NAMES[dayNumber-1]} class in ${escapeAttr(room.name)}" onclick="openScheduleModal(${room.id}, ${dayNumber}, ${schedule.id})"><span class="teacher-assigned-class-time">${formatTime12(schedule.start_time)} <span aria-hidden="true">–</span> ${formatTime12(schedule.end_time)}</span><span class="teacher-assigned-class-name">${escapeAttr(label)}</span>${icon('arrowRight')}</button>`;
+                              }).join('')}
+                            </div>
+                          </section>`;
+                      }).join('')}
+                    </div>
+                    <button type="button" class="btn-sm teacher-assigned-add" onclick="openScheduleModal(${room.id}, ${defaultDay}, null)">${icon('plus')}Add class</button>
+                  </article>`;
+              }).join('')}
+            </div>`}
+      ${otherRooms.length ? `
+        <details class="teacher-add-room-disclosure" ${assignedRooms.length === 0 ? 'open' : ''}>
+          <summary>${assignedRooms.length === 0 ? 'Choose a room for your first fixed class' : 'Add classes in another room'}</summary>
+          <div class="teacher-add-room-list">
+            ${otherRooms.map(room => `<button type="button" class="teacher-add-room-option" onclick="openScheduleModal(${room.id}, ${defaultDay}, null)"><span><strong>${escapeAttr(room.name)}</strong><small>${[room.building, room.floor].filter(Boolean).map(escapeAttr).join(' · ')}</small></span>${icon('plus')}</button>`).join('')}
+          </div>
+        </details>` : ''}
+    </section>`;
+}
+
 function renderScheduleGrid(editable){
+  if(editable === 'own'){
+    return renderTeacherFixedSchedule();
+  }
   const buildings = [...new Set(ROOMS.map(r => r.building).filter(Boolean))].sort();
   if(!VIEW.scheduleBuilding || !buildings.includes(VIEW.scheduleBuilding)){
     VIEW.scheduleBuilding = buildings[0] || '';
@@ -1753,7 +1819,7 @@ function renderScheduleGrid(editable){
     </div>`;
 
   return `
-    <div class="page-head" style="margin-top:26px;"><h3 style="font-size:16px;">Fixed Schedule</h3></div>
+    <div class="page-head schedule-page-head"><div><span class="eyebrow">WEEKLY PLANNER</span><h3>Fixed Schedule</h3><p>Filter by building or room to review the week's occupancy.</p></div></div>
     ${buildings.length === 0 ? `<div class="empty">No buildings yet.</div>` : `
     <div class="schedule-filters">
       <div class="field schedule-filter-field">
@@ -1771,13 +1837,13 @@ function renderScheduleGrid(editable){
       </div>
     </div>
 
-    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+    <div class="schedule-legend" aria-label="Schedule status legend">
       <span class="badge" style="background:#E2E2E2;color:#545454;">Fixed class</span>
       <span class="badge pending">Reserved</span>
       <span class="badge occupied">Occupied</span>
     </div>
 
-    <div class="card table-card schedule-desktop" style="overflow-x:auto;margin-bottom:26px;">
+    <div class="card table-card schedule-desktop schedule-table-card">
       <table style="min-width:920px;">
         <thead>
           <tr>
@@ -2061,48 +2127,51 @@ function renderTeacher(){
 function renderTeacherStatus(){
   const mine = myOccupiedRoom();
   return `
-  <div class="page-head"><h2>My Room</h2><p>Your current classroom status.</p></div>
-  ${mine ? `
-  <div class="status-card">
-    <div class="status-strip occupied"></div>
-    <div class="status-body">
-      <div class="row-between">
-        <div>
-          <h3>${mine.name}</h3>
-          <p class="hint" style="margin-top:4px;">${mine.building} · ${mine.floor} · currently checked in</p>
+  <div class="teacher-status-page">
+    <div class="page-head my-room-page-head"><div><span class="eyebrow">ROOM STATUS</span><h2>My Room</h2><p>Your current classroom and weekly schedule.</p></div></div>
+    ${mine ? `
+    <section class="status-card my-room-current is-occupied" aria-label="Current room: ${escapeAttr(mine.name)}">
+      <div class="status-strip occupied"></div>
+      <div class="status-body">
+        <div class="row-between my-room-current-head">
+          <div><span class="eyebrow">CURRENT ROOM</span><h3>${escapeAttr(mine.name)}</h3><p class="hint my-room-location">${[mine.building,mine.floor].filter(Boolean).map(escapeAttr).join(' · ')}</p></div>
+          <span class="badge occupied">Checked in</span>
         </div>
-        <span class="badge occupied">Occupied</span>
+        <p class="my-room-guidance">Scan this room's QR code again at the door to check out, or open Scan QR.</p>
       </div>
-      <p style="font-size:12.5px;color:var(--ink-soft);margin-top:12px;">Scan this room's QR code again on the door to check out, or use the Scan QR tab.</p>
-    </div>
-  </div>` : `
-  <div class="status-card">
-    <div class="status-strip vacant"></div>
-    <div class="status-body">
-      <h3>You're not in a room right now</h3>
-      <p style="font-size:12.5px;color:var(--ink-soft);margin-top:8px;">Find, reserve a room and time to get started.</p>
-      <a onclick="goTab('reservations')" style="display:inline-block;margin-top:14px;font-size:13.5px;color:var(--brass);cursor:pointer;font-weight:600;">Reserve room</a>
-    </div>
-  </div>`}
-  ${renderScheduleGrid('own')}
-  <div class="page-head" id="vacant-rooms-section" style="margin-top:26px;"><h3 style="font-size:16px;">Vacant rooms</h3></div>
-  <div class="room-list">
-    ${ROOMS.filter(r=>r.status!=='occupied').length===0 ? `<div class="empty">No vacant rooms right now.</div>` : ROOMS.filter(r=>r.status!=='occupied').map(r=>{ const scheduled = isRoomFixedScheduledNow(r.id); return `
-      <div class="room-item">
-        <div class="row-between"><div class="rname">${r.name}</div><span class="badge" style="${scheduled ? 'background:#E2E2E2;color:#545454;' : 'background:var(--vacant-bg);color:var(--vacant);'}">${scheduled ? 'Scheduled now' : 'Vacant'}</span></div>
-        <div class="rloc">${r.building} · ${r.floor}</div>
+    </section>` : `
+    <section class="status-card my-room-current is-vacant" aria-label="No current room">
+      <div class="status-strip vacant"></div>
+      <div class="status-body">
+        <span class="eyebrow">CURRENT ROOM</span><h3>You're not in a room right now</h3>
+        <p class="my-room-guidance">Reserve a room and time to get started.</p>
+        <button type="button" class="btn-sm primary my-room-reserve" onclick="goTab('reservations')">Reserve a room ${icon('arrowRight')}</button>
       </div>
-    `; }).join('')}
-  </div>
-  <div class="page-head" style="margin-top:26px;"><h3 style="font-size:16px;">Occupied rooms</h3></div>
-  <div class="room-list">
-    ${ROOMS.filter(r=>r.status==='occupied').length===0 ? `<div class="empty">No occupied rooms right now.</div>` : ROOMS.filter(r=>r.status==='occupied').map(r=>`
-      <div class="room-item">
-        <div class="row-between"><div class="rname">${r.name}</div><span class="badge occupied">Occupied</span></div>
-        <div class="rloc">${r.building} · ${r.floor}</div>
-        <div class="hint">${SERVER_USERS.find(u => String(u.id) === String(r.teacher_id))?.name || 'Unknown teacher'}</div>
+    </section>`}
+
+    ${renderScheduleGrid('own')}
+
+    <section class="room-directory my-room-directory" aria-labelledby="my-room-directory-title">
+      <header class="room-directory-head"><div><span class="eyebrow">CAMPUS ROOMS</span><h3 id="my-room-directory-title">Room availability</h3><p>See which classrooms are free or currently in use.</p></div><span class="room-directory-total">${ROOMS.length} total</span></header>
+      <div class="room-directory-grid">
+        <section class="room-directory-group available-room-group${ROOMS.filter(r=>r.status!=='occupied').length === 0 ? ' is-empty' : ''}">
+          <header class="room-directory-group-head"><h4>Available rooms</h4><span>${ROOMS.filter(r=>r.status!=='occupied').length}</span></header>
+          <div class="room-list">
+            ${ROOMS.filter(r=>r.status!=='occupied').length===0 ? `<div class="empty">No vacant rooms right now.</div>` : ROOMS.filter(r=>r.status!=='occupied').map(r=>{ const scheduled = isRoomFixedScheduledNow(r.id); return `
+              <article class="room-item"><div class="room-item-summary"><div class="rname">${escapeAttr(r.name)}</div><div class="rloc">${[r.building,r.floor].filter(Boolean).map(escapeAttr).join(' · ')}</div></div><span class="badge ${scheduled ? 'scheduled' : 'vacant'}">${scheduled ? 'Scheduled now' : 'Vacant'}</span></article>
+            `; }).join('')}
+          </div>
+        </section>
+        <section class="room-directory-group occupied-room-group${ROOMS.filter(r=>r.status==='occupied').length === 0 ? ' is-empty' : ''}">
+          <header class="room-directory-group-head"><h4>Occupied rooms</h4><span>${ROOMS.filter(r=>r.status==='occupied').length}</span></header>
+          <div class="room-list">
+            ${ROOMS.filter(r=>r.status==='occupied').length===0 ? `<div class="empty">No occupied rooms right now.</div>` : ROOMS.filter(r=>r.status==='occupied').map(r=>`
+              <article class="room-item"><div class="room-item-summary"><div class="rname">${escapeAttr(r.name)}</div><div class="rloc">${[r.building,r.floor].filter(Boolean).map(escapeAttr).join(' · ')}</div><div class="room-item-occupant">In use by <strong>${escapeAttr(SERVER_USERS.find(u => String(u.id) === String(r.teacher_id))?.name || 'Unknown teacher')}</strong></div></div><span class="badge occupied">Occupied</span></article>
+            `).join('')}
+          </div>
+        </section>
       </div>
-    `).join('')}
+    </section>
   </div>`;
 }
 
