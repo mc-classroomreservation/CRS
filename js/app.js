@@ -911,7 +911,7 @@ function renderShell(){
     ? [['dashboard','Dashboard'],['rooms','Manage Rooms'],['users','Manage Users'],['approvals','Approvals'],['reports','Reports'],['info','Profile']]
     : CURRENT_USER.role==='teacher'
       ? [['dashboard','Dashboard'],['status','My Room'],['reservations','Reservations'],['scan','Scan QR'],['followers','Followers'],['info','Profile']]
-      : [['dashboard','Dashboard'],['rooms','Rooms'],['search','Find Teachers'],['follows','My Follows'],['activity','Activity'],['info','Profile']];
+      : [['dashboard','Dashboard'],['rooms','Rooms'],['search','Find Teachers'],['follows','My Follows'],['activity','LOGS'],['info','Profile']];
   const vacantRooms = ROOMS.filter(room => room.status === 'vacant').length;
   return `
     <div class="shell">
@@ -925,7 +925,7 @@ function renderShell(){
       </div>
 
       <nav class="side-nav" aria-label="Main navigation">
-        ${nav.map(([key,label])=>`<button class="${VIEW.tab===key?'active':''}" onclick="goTab('${key}')">${navIcon(key)}<span class="tab-full">${label}</span><span class="tab-short">${({dashboard:'HOME',rooms:'ROOMS',users:'USERS',approvals:'APPROVALS',reports:'REPORTS',status:'MY ROOM',reservations:'RESERVE',scan:'SCAN',followers:'FOLLOWERS',search:'FIND TEACHER',follows:'MY FOLLOWS'})[key] || label}</span>${navBadgeCount(key) > 0 ? `<span class="side-badge">${navBadgeCount(key)}</span>` : ''}</button>`).join('')}
+        ${nav.map(([key,label])=>`<button class="${VIEW.tab===key?'active':''}" onclick="goTab('${key}')">${navIcon(key)}<span class="tab-full">${label}</span><span class="tab-short">${({dashboard:'HOME',rooms:'ROOMS',users:'USERS',approvals:'APPROVALS',reports:'REPORTS',status:'MY ROOM',reservations:'RESERVE',scan:'SCAN',followers:'FOLLOWERS',search:'MY FOLLOWS',follows:'FIND TEACHERS'})[key] || label}</span>${navBadgeCount(key) > 0 ? `<span class="side-badge">${navBadgeCount(key)}</span>` : ''}</button>`).join('')}
       </nav>
 
       <div class="side-foot">
@@ -3004,7 +3004,7 @@ function renderStudentSearch(){
   const allTeachers = SERVER_USERS.filter(u => String(u.role).toLowerCase() === 'teacher');
   const teachers = allTeachers.filter(u => String(u.name).toLowerCase().includes(q));
   return `
-  <div class="page-head"><h2>Find Teachers</h2><p>Browse the teacher directory and follow the people you want to track.</p></div>
+  <div class="page-head"><h2>My Follows</h2><p>Browse the teacher directory and follow the people you want to track.</p></div>
   <div class="field search-field" style="max-width:340px;margin-bottom:20px;">
     <input placeholder="Search teacher by name" value="${VIEW.searchQ||''}" oninput="setSearchQ(this.value, this.selectionStart)"/>
   </div>
@@ -3124,7 +3124,7 @@ function renderStudentFollows(){
 
   return `
     <div class="page-head">
-      <h2>My Follows</h2>
+      <h2>Find Teachers</h2>
       <p>Live room status for teachers you follow.</p>
     </div>
 
