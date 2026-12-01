@@ -94,7 +94,7 @@ function icon(name){
   return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${paths[name] || paths.rooms}</svg>`;
 }
 function navIcon(tab){
-  return icon({ dashboard:'dashboard', rooms:'rooms', users:'users', reservations:'calendar', reports:'report', status:'door', scan:'scan', followers:'follow', search:'follow', follows:'search', info:'info', approvals:'check' }[tab]);
+  return icon({ dashboard:'dashboard', rooms:'rooms', users:'users', reservations:'calendar', reports:'report', activity:'report', status:'door', scan:'scan', followers:'follow', search:'follow', follows:'search', info:'info', approvals:'check' }[tab]);
 }
 function currentUserRecord(){
   return SERVER_USERS.find(user => String(user.id) === String(CURRENT_USER?.id)) || CURRENT_USER;
@@ -248,7 +248,7 @@ function allowedTabs(role){
     ? ['dashboard','rooms','users','approvals','reports','info']
     : role === 'teacher'
       ? ['dashboard','status','reservations','scan','followers','info']
-      : ['dashboard','rooms','search','follows','info'];
+      : ['dashboard','rooms','search','follows','activity','info'];
 }
 function persistWorkspace(){
   if(!CURRENT_USER) return;
@@ -911,7 +911,7 @@ function renderShell(){
     ? [['dashboard','Dashboard'],['rooms','Manage Rooms'],['users','Manage Users'],['approvals','Approvals'],['reports','Reports'],['info','Profile']]
     : CURRENT_USER.role==='teacher'
       ? [['dashboard','Dashboard'],['status','My Room'],['reservations','Reservations'],['scan','Scan QR'],['followers','Followers'],['info','Profile']]
-      : [['dashboard','Dashboard'],['rooms','Rooms'],['search','Find Teachers'],['follows','My Follows'],['info','Profile']];
+      : [['dashboard','Dashboard'],['rooms','Rooms'],['search','Find Teachers'],['follows','My Follows'],['activity','Activity'],['info','Profile']];
   const vacantRooms = ROOMS.filter(room => room.status === 'vacant').length;
   return `
     <div class="shell">
@@ -2931,7 +2931,33 @@ async function submitCheckinTime(){
 function renderStudent(){
   if(VIEW.tab==='rooms') return renderStudentRooms();
   if(VIEW.tab==='search') return renderStudentSearch();
+  if(VIEW.tab==='activity') return renderStudentActivity();
   return renderStudentFollows();
+}
+function renderStudentActivity(){
+  const myId = String(CURRENT_USER.id);
+  const followedIds = FOLLOWS
+    .filter(f => String(f.student_id) === myId && f.status === 'accepted')
+    .map(f => String(f.teacher_id));
+  const logs = ACTIVITY_LOGS.filter(l => followedIds.includes(String(l.teacher_id)));
+  return `
+  <div class="page-head"><h2>Teacher Activity</h2><p>Check-in and check-out history of teachers you follow.</p></div>
+  <div class="card table-card">
+    ${logs.length===0 ? `<div class="empty">No activity yet from the teachers you follow.</div>` : `
+    <table class="responsive-table report-table">
+      <thead><tr><th>When</th><th>Teacher</th><th>Room</th><th>Action</th></tr></thead>
+      <tbody>
+        ${logs.map(l=>`
+          <tr>
+            <td data-label="When">${new Date(l.timestamp).toLocaleString()}</td>
+            <td data-label="Teacher">${l.teacher_name}</td>
+            <td data-label="Room">${l.room_name}</td>
+            <td data-label="Action"><span class="badge ${l.action==='check-in'?'occupied':'vacant'}">${l.action==='check-in'?'Checked in':'Checked out'}</span></td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>`}
+  </div>`;
 }
 function renderStudentRooms(){
   const vacant = ROOMS.filter(r => r.status !== 'occupied');
@@ -3255,6 +3281,7 @@ function renderAdminDashboard(){
   const pending = PENDING_TEACHERS.length;
 
   return `
+  <div class="admin-dashboard">
     ${welcomeBanner({
       eyebrow: todayLabel().toUpperCase(),
       title: `${greetingNow()}, ${CURRENT_USER.name}.`,
@@ -3303,6 +3330,7 @@ function renderAdminDashboard(){
         </div>
       </div>
     </div>
+      </div>
   `;
 }
 
@@ -3332,6 +3360,7 @@ function renderTeacherDashboard(){
     : `You have ${todayLeft} reservation${todayLeft === 1 ? '' : 's'} left today.`;
 
   return `
+  <div class="teacher-dashboard">
     ${welcomeBanner({
       eyebrow: todayLabel().toUpperCase(),
       title: `${greetingNow()}, ${CURRENT_USER.name}.`,
@@ -3342,7 +3371,7 @@ function renderTeacherDashboard(){
     })}
 
     <div class="stat-grid">
-      ${statCard({color:'red', ic:'door', label:'Current status', value: mine ? mine.name : 'Not checked in', sub: mine ? [mine.building, mine.floor].filter(Boolean).join(' · ') : 'Scan a room QR to check in', go:"goTab('scan')", valueStyle:'font-size:24px; line-height:1.15;'})}
+      ${statCard({color:'red', ic:'door', label:'Current status', value: mine ? mine.name : 'Not checked in', sub: mine ? [mine.building, mine.floor].filter(Boolean).join(' · ') : 'Scan a room QR to check in', go:"goTab('scan')", valueStyle:'font-size:14px; line-height:1.15;'})}
       ${statCard({color:'blue', ic:'calendar', label:'Reservations today', value:todayLeft, sub:`${upcoming.length} upcoming in total`, go:"goTab('reservations')"})}
       ${statCard({color:'orange', ic:'users', label:'Follower requests', value:pendingFollowers, sub: pendingFollowers === 0 ? 'No requests' : 'Waiting for your reply', go:"goTab('followers')"})}
       ${statCard({color:'green', ic:'rooms', label:'Vacant rooms', value:vacantRooms.length, sub:'Free right now', go:'goToVacantRooms()'})}
@@ -3374,6 +3403,7 @@ function renderTeacherDashboard(){
         </div>
       </div>
     </div>
+      </div>
   `;
 }
 
@@ -3392,9 +3422,10 @@ function renderStudentDashboard(){
     : `${activeCount} of ${accepted.length} followed teacher${accepted.length === 1 ? '' : 's'} ${activeCount === 1 ? 'is' : 'are'} in class right now.`;
 
   const followedIds = accepted.map(f => String(f.teacher_id));
-  const feed = ACTIVITY_LOGS.filter(l => followedIds.includes(String(l.teacher_id))).slice(0, 5);
+  const feed = ACTIVITY_LOGS.filter(l => followedIds.includes(String(l.teacher_id))).slice(0, 6);
 
   return `
+  <div class="student-dashboard">
     ${welcomeBanner({
       eyebrow: todayLabel().toUpperCase(),
       title: `Hello, ${CURRENT_USER.name}.`,
@@ -3404,13 +3435,13 @@ function renderStudentDashboard(){
       secondary: { label: 'My follows', go: "goTab('follows')" }
     })}
 
-    <div class="stat-grid">
-      ${statCard({color:'green', ic:'users', label:'Teachers followed', value:accepted.length, sub:`${pending.length} request${pending.length === 1 ? '' : 's'} pending`, go:"goTab('follows')"})}
-      ${statCard({color:'blue', ic:'door', label:'In class now', value:activeCount, sub:`of ${accepted.length} followed`, go:"goTab('follows')"})}
-    </div>
-
     <div class="dash-grid">
       <div class="dash-col">
+        <div class="stat-grid" style="margin-bottom:0;">
+          ${statCard({color:'green', ic:'users', label:'Teachers followed', value:accepted.length, sub:`${pending.length} request${pending.length === 1 ? '' : 's'} pending`, go:"goTab('follows')"})}
+          ${statCard({color:'blue', ic:'door', label:'In class now', value:activeCount, sub:`of ${accepted.length} followed`, go:"goTab('follows')"})}
+        </div>
+
         <div class="card">
           ${cardHead('Live teacher status', 'Where your teachers are right now.', cardLink('Find teachers', "goTab('search')"))}
           ${accepted.length === 0 ? `<div class="empty">You aren't following any teachers yet.</div>` : sorted.map(f => {
@@ -3437,10 +3468,11 @@ function renderStudentDashboard(){
 
       <div class="dash-col">
         <div class="card">
-          ${cardHead('Teacher activity', 'Latest check-ins from teachers you follow.')}
+          ${cardHead('Teacher activity', 'Latest check-ins from teachers you follow.', cardLink('View all', "goTab('activity')"))}
           ${activityTimeline(feed, 'No recent activity from your teachers.')}
         </div>
       </div>
+    </div>
     </div>
   `;
 }
