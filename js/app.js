@@ -59,6 +59,19 @@ function wait(ms){ return new Promise(resolve => window.setTimeout(resolve, ms))
 function escapeAttr(value=''){
   return String(value).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
+function hasFullNameWithMiddleInitial(value){
+  const parts = String(value || '').trim().split(/\s+/);
+  const namePart = /^\p{L}+(?:[’'-]\p{L}+)*$/u;
+  const middleInitial = /^\p{L}\.?$/u;
+
+  return parts.length >= 3 && parts.some((part, index) =>
+    index > 0 &&
+    index < parts.length - 1 &&
+    middleInitial.test(part) &&
+    parts.slice(0, index).every(word => namePart.test(word)) &&
+    parts.slice(index + 1).every(word => namePart.test(word))
+  );
+}
 function setInlineMessage(id, type, text){
   const area = document.getElementById(id);
   if(area) area.innerHTML = `<div class="msg-banner ${type}" role="status">${text}</div>`;
@@ -469,7 +482,7 @@ function renderRegisterForm(){
         <button type="button" class="${REG_ROLE==='teacher'?'active':''}" onclick="setRegRole('teacher')">Teacher</button>
       </div>
     </div>
-    <div class="field"><label>Complete Name${errMark('name')}</label><input id="rg-name" value="${escapeAttr(REG_DRAFT.name)}" placeholder="Juan Dela Cruz" autocomplete="name" required/></div>
+    <div class="field"><label>Complete Name${errMark('name')}</label><input id="rg-name" value="${escapeAttr(REG_DRAFT.name)}" placeholder="Juan Y. Dela Cruz" autocomplete="name" required/></div>
     <div class="field"><label>${REG_ROLE==='student' ? 'Institutional Email' : 'Email'}${errMark('email')}</label><input id="rg-email" type="email" value="${escapeAttr(REG_DRAFT.email)}" placeholder="${REG_ROLE==='student' ? 'e.g. juandelacruz@mabinicolleges.edu.ph' : 'e.g. juan.delacruz@email.com'}" autocomplete="email" autocapitalize="none" autocorrect="off" required/></div>
     ${REG_ROLE==='teacher' ? `<div class="field"><label>Department${errMark('subject')}</label><input id="rg-subject" value="${escapeAttr(REG_DRAFT.subject)}" placeholder="e.g. College of Nursing" required/></div>` : ''}
         <div class="field"><label>Password${errMark('password')}</label>
@@ -680,6 +693,13 @@ async function doRegister(){
   if(!name || !email || !p || !pConfirm){
     VIEW.err = 'Please fill in every field.';
     VIEW.errField = [!name?'name':null, !email?'email':null, !p?'password':null, !pConfirm?'confirmPassword':null].filter(Boolean);
+    render();
+    return;
+  }
+
+  if(!hasFullNameWithMiddleInitial(name)){
+    VIEW.err = 'Enter your full name as First name, Middle initial, Last name (example: Juan D. Dela Cruz).';
+    VIEW.errField = ['name'];
     render();
     return;
   }
@@ -911,10 +931,10 @@ function renderShell(){
     ? [['dashboard','Dashboard'],['rooms','Manage Rooms'],['users','Manage Users'],['approvals','Approvals'],['reports','Reports'],['info','Profile']]
     : CURRENT_USER.role==='teacher'
       ? [['dashboard','Dashboard'],['status','My Room'],['reservations','Reservations'],['scan','Scan QR'],['followers','Followers'],['info','Profile']]
-      : [['dashboard','Dashboard'],['rooms','Rooms'],['search','Find Teachers'],['follows','My Follows'],['activity','LOGS'],['info','Profile']];
+      : [['dashboard','Dashboard'],['rooms','Rooms'],['search','Find Teachers'],['follows','My Follows'],['activity','Teacher Logs'],['info','Profile']];
   const vacantRooms = ROOMS.filter(room => room.status === 'vacant').length;
   return `
-    <div class="shell">
+    <div class="shell">  
     <aside class="side">
       <div class="side-logo">
         <div class="mark"><img src="logo.png" alt="Classroom Reservation logo" style="width:100%;height:100%;object-fit:contain;"></div>
@@ -925,7 +945,7 @@ function renderShell(){
       </div>
 
       <nav class="side-nav" aria-label="Main navigation">
-        ${nav.map(([key,label])=>`<button class="${VIEW.tab===key?'active':''}" onclick="goTab('${key}')">${navIcon(key)}<span class="tab-full">${label}</span><span class="tab-short">${({dashboard:'HOME',rooms:'ROOMS',users:'USERS',approvals:'APPROVALS',reports:'REPORTS',status:'MY ROOM',reservations:'RESERVE',scan:'SCAN',followers:'FOLLOWERS',search:'MY FOLLOWS',follows:'FIND TEACHERS'})[key] || label}</span>${navBadgeCount(key) > 0 ? `<span class="side-badge">${navBadgeCount(key)}</span>` : ''}</button>`).join('')}
+        ${nav.map(([key,label])=>`<button class="${VIEW.tab===key?'active':''}" onclick="goTab('${key}')">${navIcon(key)}<span class="tab-full">${label}</span><span class="tab-short">${({dashboard:'HOME',rooms:'ROOMS',users:'USERS',approvals:'APPROVALS',reports:'REPORTS',status:'MY ROOM',reservations:'RESERVE',scan:'SCAN',followers:'FOLLOWERS',search:'MY FOLLOWS',follows:'FIND TEACHERS' ,activity:'LOGS'})[key] || label}</span>${navBadgeCount(key) > 0 ? `<span class="side-badge">${navBadgeCount(key)}</span>` : ''}</button>`).join('')}
       </nav>
 
       <div class="side-foot">
@@ -1056,7 +1076,7 @@ function renderInformation(){
         </div>
         <div class="profile-form">
           <div class="eyebrow">${roleLabel} profile</div>
-          <div class="field"><label for="profile-name">Name</label><input id="profile-name" value="${escapeAttr(user.name || '')}" autocomplete="name" required></div>
+          <div class="field"><label for="profile-name">Full name</label><input id="profile-name" value="${escapeAttr(user.name || '')}" placeholder="Juan D. Dela Cruz" autocomplete="name" required></div>
           ${details}
           <div id="profile-message" aria-live="polite"></div>
           <button class="btn-primary" type="submit">${icon('save')}Save information</button>
@@ -1114,6 +1134,12 @@ async function saveProfile(){
   const nameInput = document.getElementById('profile-name');
   const name = nameInput.value.trim();
   if(!name){ nameInput.reportValidity(); nameInput.focus(); return; }
+
+  if(['student', 'teacher'].includes(user.role) && !hasFullNameWithMiddleInitial(name)){
+    setInlineMessage('profile-message', 'err', 'Enter your full name as First name, Middle initial, Last name (example: Juan D. Dela Cruz).');
+    nameInput.focus();
+    return;
+  }
 
   let student_id = user.student_id || null;
   let course = user.course || null;
@@ -1850,7 +1876,24 @@ function renderScheduleGrid(editable){
     const dow = idx + 1;
     const date = dates[idx];
     const fixed = SCHEDULES.filter(s => s.room_id === room.id && s.day_of_week === dow);
-    const booked = RESERVATIONS.filter(r => r.room_id === room.id && r.status === 'approved' && r.start_time.slice(0,10) === date && r.end_time > now.full);
+    const booked = RESERVATIONS.filter(r =>
+  r.room_id === room.id &&
+  r.status === 'approved' &&
+  r.start_time.slice(0,10) === date &&
+  r.end_time > now.full &&
+  !(
+    isCheckedInTo(r) &&
+    RESERVATIONS.some(active =>
+      active.id !== r.id &&
+      String(active.room_id) === String(r.room_id) &&
+      String(active.teacher_id) === String(r.teacher_id) &&
+      active.status === 'approved' &&
+      active.start_time <= now.full &&
+      active.end_time > now.full &&
+      active.start_time < r.start_time
+    )
+  )
+);
 
     const overriddenByBooking = s => booked.some(r => r.start_time.slice(11) < s.end_time && r.end_time.slice(11) > s.start_time);
 
@@ -1888,7 +1931,24 @@ function renderScheduleGrid(editable){
           const dow = idx + 1;
           const date = dates[idx];
           const fixed = SCHEDULES.filter(s => s.room_id === room.id && s.day_of_week === dow);
-          const booked = RESERVATIONS.filter(r => r.room_id === room.id && r.status === 'approved' && r.start_time.slice(0,10) === date && r.end_time > now.full);
+          const booked = RESERVATIONS.filter(r =>
+  r.room_id === room.id &&
+  r.status === 'approved' &&
+  r.start_time.slice(0,10) === date &&
+  r.end_time > now.full &&
+  !(
+    isCheckedInTo(r) &&
+    RESERVATIONS.some(active =>
+      active.id !== r.id &&
+      String(active.room_id) === String(r.room_id) &&
+      String(active.teacher_id) === String(r.teacher_id) &&
+      active.status === 'approved' &&
+      active.start_time <= now.full &&
+      active.end_time > now.full &&
+      active.start_time < r.start_time
+    )
+  )
+);
           const overriddenByBooking = s => booked.some(r => r.start_time.slice(11) < s.end_time && r.end_time.slice(11) > s.start_time);
           const fixedItems = fixed.filter(s => !overriddenByBooking(s)).map(s => {
             const inner = `<div class="sched-chip-time">${scheduleTimeRange(s.start_time, s.end_time)}</div>${s.label ? `<div class="sched-chip-label">${escapeAttr(s.label)}</div>` : ''}`;
@@ -2304,7 +2364,7 @@ function renderTeacherStatus(){
 
 const RESERVATION_DAY_START = 5 * 60;
 const RESERVATION_DAY_END = 22 * 60;
-const RESERVATION_TIME_STEP = 5;
+const RESERVATION_TIME_STEP = 1;
 
 function reservationAvailabilityDataReady(){
   return DATA_STATUS.reservations === true && DATA_STATUS.schedules === true;
@@ -2458,7 +2518,7 @@ function renderReservationPicker(){
     <div class="reservation-picker-layout">
       ${renderReservationCalendar()}
       <section class="reservation-times-panel" aria-labelledby="reservation-times-title">
-        <div class="reservation-times-head"><span class="eyebrow">OPEN SLOTS</span><h3 id="reservation-times-title">Choose a time</h3><p>Times are in Manila time, in 5-minute steps. End times stop at the next class or reservation.</p></div>
+        <div class="reservation-times-head"><span class="eyebrow">OPEN SLOTS</span><h3 id="reservation-times-title"><p>Times are in Manila time, in 1-minute steps. End times stop at the next class or reservation.</p></div>
         ${state.date ? `<div class="reservation-selected-date">${icon('calendar')}<span>${reservationDateLabel(state.date,{weekday:'short',month:'short',day:'numeric',year:'numeric'})}</span></div>
           <div class="reservation-time-fields">
             <div class="field"><label for="reservation-start">Starts at</label><select id="reservation-start" required onchange="setReservationStart(this.value)">${reservationTimeOptionsHtml(starts,'Choose start time',state.start)}</select></div>
@@ -2517,7 +2577,13 @@ function setReservationEnd(value){
 
 function renderTeacherReservations(){
   ensureReservationPickerState();
-  const myReservations = RESERVATIONS.filter(r => String(r.teacher_id) === String(CURRENT_USER.id) && ['pending','approved'].includes(r.status) && r.type !== 'walk-in');
+const myReservations = RESERVATIONS.filter(r =>
+  String(r.teacher_id) === String(CURRENT_USER.id) &&
+  ['pending', 'approved'].includes(r.status) &&
+  r.type !== 'walk-in' &&
+  r.end_time > manilaNow().full &&
+  (r.status !== 'approved' || !isCheckedInTo(r))
+);
   return `
     <div class="teacher-reservations-page">
       <div class="page-head reservation-page-head"><div><span class="eyebrow">CLASSROOM BOOKING</span><h2>Reservations</h2><p>Choose an open date and time for a room.</p></div></div>
@@ -2941,7 +3007,7 @@ function renderStudentActivity(){
     .map(f => String(f.teacher_id));
   const logs = ACTIVITY_LOGS.filter(l => followedIds.includes(String(l.teacher_id)));
   return `
-  <div class="page-head"><h2>Teacher Activity</h2><p>Check-in and check-out history of teachers you follow.</p></div>
+  <div class="page-head"><h2>Teacher Logs</h2><p>Check-in and check-out history of teachers you follow.</p></div>
   <div class="card table-card">
     ${logs.length===0 ? `<div class="empty">No activity yet from the teachers you follow.</div>` : `
     <table class="responsive-table report-table">
