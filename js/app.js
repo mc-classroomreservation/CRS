@@ -20,7 +20,7 @@ let RESERVATION_PICKER = { roomId:'', month:'', date:'', start:'', end:'' };
 let SCAN = { active:false, stream:null, raf:null };
 let AUTH_MODE = 'login'; // 'login' | 'register' | 'verify' | 'forgot' | 'reset'
 let REG_ROLE = 'student';
-let REG_DRAFT = { name:'', email:'', password:'', confirmPassword:'', subject:'' };
+let REG_DRAFT = { first:'', mi:'', last:'', name:'', email:'', password:'', confirmPassword:'', subject:'' };
 let PENDING_VERIFY_USERNAME = '';
 let RESET_EMAIL = '';
 let PENDING_PROFILE_IMAGE;
@@ -78,6 +78,8 @@ function setInlineMessage(id, type, text){
 }
 function icon(name){
   const paths = {
+    moon:'<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+    sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     dashboard:'<rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect>',
     building:'<rect x="4" y="2" width="16" height="20" rx="2" ry="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M8 10h.01M16 10h.01M8 14h.01M16 14h.01"/>',
     arrowRight:'<path d="M5 12h14M12 5l7 7-7 7"/>',
@@ -368,6 +370,7 @@ function renderLoading(){
     </div>`;
 }
 function render(){
+  applyTheme();
   const app = document.getElementById('app');
   try{
     if(LOADING.active){ app.innerHTML = renderLoading(); return; }
@@ -386,6 +389,7 @@ function render(){
 function afterRenderHooks(){
   if(VIEW.qrModalRoomId){ drawQR('qr-canvas-target', VIEW.qrModalRoomId); }
   if(SCAN.active){ setupCameraIfNeeded(); }
+  if(VIEW.tab === 'users'){ applyUserFilter(); }
 }
 document.addEventListener('keydown', event => {
   if(event.key !== 'Escape') return;
@@ -482,7 +486,16 @@ function renderRegisterForm(){
         <button type="button" class="${REG_ROLE==='teacher'?'active':''}" onclick="setRegRole('teacher')">Teacher</button>
       </div>
     </div>
-    <div class="field"><label>Complete Name${errMark('name')}</label><input id="rg-name" value="${escapeAttr(REG_DRAFT.name)}" placeholder="Juan Y. Dela Cruz" autocomplete="name" required/></div>
+    <div class="field"><label>Name${errMark('name')}</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div>
+          <input id="rg-first" value="${escapeAttr(REG_DRAFT.first)}" placeholder="e.g. Juan" autocomplete="given-name" required/>
+        </div>
+        <div>
+          <input id="rg-last" value="${escapeAttr(REG_DRAFT.last)}" placeholder="e.g. Dela Cruz" autocomplete="family-name" required/>
+        </div>
+      </div>
+    </div>
     <div class="field"><label>${REG_ROLE==='student' ? 'Institutional Email' : 'Email'}${errMark('email')}</label><input id="rg-email" type="email" value="${escapeAttr(REG_DRAFT.email)}" placeholder="${REG_ROLE==='student' ? 'e.g. juandelacruz@mabinicolleges.edu.ph' : 'e.g. juan.delacruz@email.com'}" autocomplete="email" autocapitalize="none" autocorrect="off" required/></div>
     ${REG_ROLE==='teacher' ? `<div class="field"><label>Department${errMark('subject')}</label><input id="rg-subject" value="${escapeAttr(REG_DRAFT.subject)}" placeholder="e.g. College of Nursing" required/></div>` : ''}
         <div class="field"><label>Password${errMark('password')}</label>
@@ -594,12 +607,16 @@ function setBtnBusy(id, busy, idleText, busyText){
 
 /* ----- register form helpers ----- */
 function captureRegDraft(){
-  const nameInput = document.getElementById('rg-name');
+  const firstInput = document.getElementById('rg-first');
+  const miInput = document.getElementById('rg-mi');
+  const lastInput = document.getElementById('rg-last');
   const emailInput = document.getElementById('rg-email');
   const passInput = document.getElementById('rg-pass');
   const passConfirmInput = document.getElementById('rg-pass-confirm');
   const subjectInput = document.getElementById('rg-subject');
-  if(nameInput) REG_DRAFT.name = nameInput.value;
+  if(firstInput) REG_DRAFT.first = firstInput.value;
+  if(miInput) REG_DRAFT.mi = miInput.value;
+  if(lastInput) REG_DRAFT.last = lastInput.value;
   if(emailInput) REG_DRAFT.email = emailInput.value;
   if(passInput) REG_DRAFT.password = passInput.value;
   if(passConfirmInput) REG_DRAFT.confirmPassword = passConfirmInput.value;
@@ -683,22 +700,25 @@ async function doLogin(){
 }
 
 async function doRegister(){
-  const name = document.getElementById('rg-name').value.trim();
+  const first = document.getElementById('rg-first').value.trim();
+  const last = document.getElementById('rg-last').value.trim();
+  const name = [first, last].filter(Boolean).join(' ');
+  const nameMissing = !first || !last;
   const email = document.getElementById('rg-email').value.trim();
   const p = document.getElementById('rg-pass').value;
   const pConfirm = document.getElementById('rg-pass-confirm').value;
 
   captureRegDraft();
 
-  if(!name || !email || !p || !pConfirm){
+  if(nameMissing || !email || !p || !pConfirm){
     VIEW.err = 'Please fill in every field.';
-    VIEW.errField = [!name?'name':null, !email?'email':null, !p?'password':null, !pConfirm?'confirmPassword':null].filter(Boolean);
+    VIEW.errField = [nameMissing?'name':null, !email?'email':null, !p?'password':null, !pConfirm?'confirmPassword':null].filter(Boolean);
     render();
     return;
   }
 
-  if(!hasFullNameWithMiddleInitial(name)){
-    VIEW.err = 'Enter your full name as First name, Middle initial, Last name (example: Juan D. Dela Cruz).';
+  if(!first || !last){
+    VIEW.err = 'Enter your First name and Last name.';
     VIEW.errField = ['name'];
     render();
     return;
@@ -931,7 +951,7 @@ function renderShell(){
     ? [['dashboard','Dashboard'],['rooms','Manage Rooms'],['users','Manage Users'],['approvals','Approvals'],['reports','Reports'],['info','Profile']]
     : CURRENT_USER.role==='teacher'
       ? [['dashboard','Dashboard'],['status','My Room'],['reservations','Reservations'],['scan','Scan QR'],['followers','Followers'],['info','Profile']]
-      : [['dashboard','Dashboard'],['rooms','Rooms'],['search','Find Teachers'],['follows','My Follows'],['activity','Teacher Logs'],['info','Profile']];
+      : [['dashboard','Dashboard'],['rooms','Rooms'],['search','Follow Teachers'],['follows','Track Teachers'],['activity','Teacher Logs'],['info','Profile']];
   const vacantRooms = ROOMS.filter(room => room.status === 'vacant').length;
   return `
     <div class="shell">  
@@ -945,11 +965,15 @@ function renderShell(){
       </div>
 
       <nav class="side-nav" aria-label="Main navigation">
-        ${nav.map(([key,label])=>`<button class="${VIEW.tab===key?'active':''}" onclick="goTab('${key}')">${navIcon(key)}<span class="tab-full">${label}</span><span class="tab-short">${({dashboard:'HOME',rooms:'ROOMS',users:'USERS',approvals:'APPROVALS',reports:'REPORTS',status:'MY ROOM',reservations:'RESERVE',scan:'SCAN',followers:'FOLLOWERS',search:'MY FOLLOWS',follows:'FIND TEACHERS' ,activity:'LOGS'})[key] || label}</span>${navBadgeCount(key) > 0 ? `<span class="side-badge">${navBadgeCount(key)}</span>` : ''}</button>`).join('')}
+        ${nav.map(([key,label])=>`<button class="${VIEW.tab===key?'active':''}" onclick="goTab('${key}')">${navIcon(key)}<span class="tab-full">${label}</span><span class="tab-short">${({dashboard:'HOME',rooms:'ROOMS',users:'USERS',approvals:'APPROVALS',reports:'REPORTS',status:'MY ROOM',reservations:'RESERVE',scan:'SCAN',followers:'FOLLOWERS',search:'FOLLOW',follows:'TRACK',activity:'LOGS'})[key] || label}</span>${navBadgeCount(key) > 0 ? `<span class="side-badge">${navBadgeCount(key)}</span>` : ''}</button>`).join('')}
       </nav>
 
       <div class="side-foot">
-        ${CURRENT_USER.role !== 'student' ? `<button type="button" class="live${vacantRooms === 0 ? ' none' : ''}" onclick="goToVacantRooms()"><span class="live-dot"></span><strong>${vacantRooms === 0 ? 'No vacancy' : vacantRooms + ' vacant'}</strong></button>` : ''}
+        <div class="theme-row">
+          <span class="theme-ico">${icon(document.documentElement.dataset.theme === 'dark' ? 'moon' : 'sun')}</span>
+          <span class="theme-label">${document.documentElement.dataset.theme === 'dark' ? 'Dark mode' : 'Light mode'}</span>
+          <button type="button" class="theme-switch${document.documentElement.dataset.theme === 'dark' ? ' on' : ''}" onclick="toggleTheme()" role="switch" aria-checked="${document.documentElement.dataset.theme === 'dark'}" aria-label="Toggle dark mode"><span class="knob"></span></button>
+        </div>
         <button type="button" class="side-user" onclick="goTab('info')">
           ${userAvatar(CURRENT_USER, 'avatar')}
           <div class="side-user-name">${CURRENT_USER.name}<span>${CURRENT_USER.role}</span></div>
@@ -994,7 +1018,32 @@ function goTab(tab){
   }
   persistWorkspace();
   render();
+  window.scrollTo(0, 0);
 }
+
+function goToOccupiedRooms(){
+  if(CURRENT_USER.role !== 'admin') return;
+  goTab('rooms');
+  setTimeout(() => {
+    document.getElementById('occupied-rooms-section')?.scrollIntoView({ behavior:'smooth', block:'start' });
+  }, 60);
+}
+
+function goToMyReservations(){
+  goTab('reservations');
+  setTimeout(() => {
+    document.getElementById('my-reservations-section')?.scrollIntoView({ behavior:'smooth', block:'start' });
+  }, 60);
+}
+
+function goToFixedSchedule(){
+  if(CURRENT_USER.role !== 'admin') return;
+  goTab('rooms');
+  setTimeout(() => {
+    document.getElementById('fixed-schedule-section')?.scrollIntoView({ behavior:'smooth', block:'start' });
+  }, 60);
+}
+
 function goToVacantRooms(){
   const targetTab = CURRENT_USER.role === 'admin' ? 'rooms' : CURRENT_USER.role === 'teacher' ? 'status' : null;
   if(!targetTab) return;
@@ -1076,7 +1125,16 @@ function renderInformation(){
         </div>
         <div class="profile-form">
           <div class="eyebrow">${roleLabel} profile</div>
-          <div class="field"><label for="profile-name">Full name</label><input id="profile-name" value="${escapeAttr(user.name || '')}" placeholder="Juan D. Dela Cruz" autocomplete="name" required></div>
+<div class="field"><label>Name</label>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+    <div>
+      <input id="profile-first" value="${escapeAttr((user.name || '').split(' ').slice(0, -1).join(' ') || user.name || '')}" placeholder="First Name" autocomplete="given-name" required>
+    </div>
+    <div>
+      <input id="profile-last" value="${escapeAttr((user.name || '').split(' ').length > 1 ? (user.name || '').split(' ').slice(-1)[0] : '')}" placeholder="Last Name" autocomplete="family-name" required>
+    </div>
+  </div>
+</div>
           ${details}
           <div id="profile-message" aria-live="polite"></div>
           <button class="btn-primary" type="submit">${icon('save')}Save information</button>
@@ -1131,15 +1189,11 @@ function clearProfilePicture(){
 }
 async function saveProfile(){
   const user = currentUserRecord();
-  const nameInput = document.getElementById('profile-name');
-  const name = nameInput.value.trim();
-  if(!name){ nameInput.reportValidity(); nameInput.focus(); return; }
-
-  if(['student', 'teacher'].includes(user.role) && !hasFullNameWithMiddleInitial(name)){
-    setInlineMessage('profile-message', 'err', 'Enter your full name as First name, Middle initial, Last name (example: Juan D. Dela Cruz).');
-    nameInput.focus();
-    return;
-  }
+  const firstInput = document.getElementById('profile-first');
+  const lastInput = document.getElementById('profile-last');
+  const name = [firstInput.value.trim(), lastInput.value.trim()].filter(Boolean).join(' ');
+  if(!firstInput.value.trim()){ firstInput.reportValidity(); firstInput.focus(); return; }
+  if(!lastInput.value.trim()){ lastInput.reportValidity(); lastInput.focus(); return; }
 
   let student_id = user.student_id || null;
   let course = user.course || null;
@@ -1263,13 +1317,13 @@ function renderAdminRooms(){
     ${rooms.length === 0
       ? `<div class="empty manage-room-empty">No rooms yet. Add your first room above.</div>`
       : `
-        <section class="manage-schedule-section" aria-label="Fixed room schedule">${renderScheduleGrid(true)}</section>
+        <section id="fixed-schedule-section" class="manage-schedule-section" aria-label="Fixed room schedule">${renderScheduleGrid(true)}</section>
         <section class="room-directory admin-room-directory" aria-labelledby="admin-room-directory-title">
           <header class="room-directory-head"><div><span class="eyebrow">ROOM DIRECTORY</span><h3 id="admin-room-directory-title">Room status</h3><p>Quick access to room QR codes and current occupancy.</p></div><span class="room-directory-total">${rooms.length} total</span></header>
           <div class="room-directory-toolbar"><label class="room-search-field">${icon('search')}<input type="search" aria-label="Search rooms" placeholder="Room, building, floor or teacher" oninput="filterRoomDirectory(this)"/></label><label class="room-sort-field"><span>Sort</span><select aria-label="Sort rooms" onchange="setRoomDirectorySort(this.value)">${roomDirectorySortOptionsHtml()}</select></label><span class="room-directory-result-count" aria-live="polite">${rooms.length} rooms</span></div>
           <div class="room-directory-no-results" hidden>No rooms match your search. Try a different name or location.</div>
           <div class="room-directory-grid">
-            <section class="room-directory-group available-room-group${vacantRooms === 0 ? ' is-empty' : ''}" data-room-directory-group="available">
+            <section id="vacant-rooms-section" class="room-directory-group available-room-group${vacantRooms === 0 ? ' is-empty' : ''}" data-room-directory-group="available">
               <header class="room-directory-group-head"><h4>Available rooms</h4><span data-room-group-count>${vacantRooms}</span></header>
               <div class="room-tile-grid">
                 ${availableRooms.length===0 ? `<div class="empty">No vacant rooms right now.</div>` : availableRooms.map(r => { const scheduled = isRoomFixedScheduledNow(r.id); return `
@@ -1280,7 +1334,7 @@ function renderAdminRooms(){
                 `; }).join('')}
               </div>
             </section>
-            <section class="room-directory-group occupied-room-group${occupiedRooms === 0 ? ' is-empty' : ''}" data-room-directory-group="occupied">
+            <section id="occupied-rooms-section" class="room-directory-group occupied-room-group${occupiedRooms === 0 ? ' is-empty' : ''}" data-room-directory-group="occupied">
               <header class="room-directory-group-head"><h4>Occupied rooms</h4><span data-room-group-count>${occupiedRooms}</span></header>
               <div class="room-tile-grid">
                 ${inUseRooms.length===0 ? `<div class="empty">No occupied rooms right now.</div>` : inUseRooms.map(r => `
@@ -1557,7 +1611,7 @@ function renderAdminUsers(){
   ];
 
   const userRow = u => `
-    <tr>
+    <tr data-user-search="${escapeAttr((u.name + ' ' + u.username).toLowerCase())}">
       <td data-label="Name">
         <div class="person-row" style="cursor:pointer;" onclick="openPersonModal(${u.id})">
           ${userAvatar(u)}
@@ -1578,15 +1632,51 @@ function renderAdminUsers(){
 
   return `
   <div class="page-head"><h2>Manage Users</h2><p>Everyone registered in the system.</p></div>
+  <div class="user-toolbar" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">
+    <label class="room-search-field" style="flex:1;min-width:240px;">${icon('search')}<input type="search" aria-label="Search users" placeholder="Search by name or email" value="${escapeAttr(VIEW.userQuery || '')}" oninput="filterUsers(this)"/></label>
+    <div class="user-filter" style="display:flex;gap:8px;">
+      <button type="button" class="btn-sm" data-role="all" onclick="setUserFilter('all')">All</button>
+      <button type="button" class="btn-sm" data-role="teacher" onclick="setUserFilter('teacher')">Teachers</button>
+      <button type="button" class="btn-sm" data-role="student" onclick="setUserFilter('student')">Students</button>
+    </div>
+  </div>
   ${groups.filter(g => g.list.length > 0).map(g => `
-    <div class="page-head" style="margin-top:22px;"><h3 style="font-size:16px;">${g.title} <span class="hint">(${g.list.length})</span></h3></div>
-    <div class="card table-card">
-      <table class="responsive-table user-table">
-        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead>
-        <tbody>${g.list.map(userRow).join('')}</tbody>
-      </table>
-    </div>`).join('')}`;
+    <div data-user-group="${g.title.slice(0, -1).toLowerCase()}">
+      <div class="page-head" style="margin-top:22px;"><h3 style="font-size:16px;">${g.title} <span class="hint" data-user-count>(${g.list.length})</span></h3></div>
+      <div class="card table-card">
+        <table class="responsive-table user-table">
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead>
+          <tbody>${g.list.map(userRow).join('')}</tbody>
+        </table>
+      </div>
+    </div>`).join('')}
+  <div id="user-empty" class="empty" style="display:none;margin-top:22px;">No users match your search.</div>`;
 }
+
+function setUserFilter(role){ VIEW.userFilter = role; applyUserFilter(); }
+function filterUsers(input){ VIEW.userQuery = input.value; applyUserFilter(); }
+function applyUserFilter(){
+  const q = (VIEW.userQuery || '').trim().toLowerCase();
+  const role = VIEW.userFilter || 'all';
+  document.querySelectorAll('.user-filter button').forEach(b => b.classList.toggle('active', b.dataset.role === role));
+  let any = false;
+  document.querySelectorAll('[data-user-group]').forEach(g => {
+    const roleOk = role === 'all' || g.dataset.userGroup === role;
+    let visible = 0;
+    g.querySelectorAll('tbody tr').forEach(tr => {
+      const show = roleOk && (!q || tr.dataset.userSearch.includes(q));
+      tr.style.display = show ? '' : 'none';
+      if(show) visible++;
+    });
+    g.style.display = visible ? '' : 'none';
+    const c = g.querySelector('[data-user-count]');
+    if(c) c.textContent = `(${visible})`;
+    if(visible) any = true;
+  });
+  const empty = document.getElementById('user-empty');
+  if(empty) empty.style.display = any ? 'none' : '';
+}
+
 function deleteUser(username){
   const user = SERVER_USERS.find(u => u.username === username);
   if(!user) return;
@@ -1917,7 +2007,7 @@ function renderScheduleGrid(editable){
     const empty = !editable && fixed.length === 0 && booked.length === 0 ? `<span class="hint">&mdash;</span>` : '';
     const addBtn = editable ? `<button type="button" class="btn-sm" onclick="openScheduleModal(${room.id}, ${dow}, null)">${icon('plus')}Add</button>` : '';
 
-    return `<td style="vertical-align:top;min-width:125px;${date === now.date ? 'background:#F6F9FF;' : ''}"><div style="display:flex;flex-direction:column;gap:4px;">${allBlocks}${empty}${addBtn}</div></td>`;
+    return `<td style="vertical-align:top;min-width:125px;${date === now.date ? 'background:var(--soft,#F6F9FF);' : ''}"><div style="display:flex;flex-direction:column;gap:4px;">${allBlocks}${empty}${addBtn}</div></td>`;
   };
 
   const mobileSchedule = `
@@ -2603,7 +2693,7 @@ const myReservations = RESERVATIONS.filter(r =>
 
       <div id="reservation-message"></div>
 
-      <div class="page-head reservation-list-head"><div><h2>My Reservations</h2><p>Your submitted classroom reservations.</p></div></div>
+      <div id="my-reservations-section" class="page-head reservation-list-head"><div><h2>My Reservations</h2><p>Your submitted classroom reservations.</p></div></div>
       <p class="hint reservation-scan-note">Once you've reserved a room, scan its QR code at your scheduled time to check in. <a onclick="goTab('scan')">Scan QR</a></p>
 
       <div id="reservation-list" class="card">
@@ -3070,7 +3160,7 @@ function renderStudentSearch(){
   const allTeachers = SERVER_USERS.filter(u => String(u.role).toLowerCase() === 'teacher');
   const teachers = allTeachers.filter(u => String(u.name).toLowerCase().includes(q));
   return `
-  <div class="page-head"><h2>My Follows</h2><p>Browse the teacher directory and follow the people you want to track.</p></div>
+  <div class="page-head"><h2>Follow Teachers</h2><p>Browse the teacher directory and follow the people you want to track.</p></div>
   <div class="field search-field" style="max-width:340px;margin-bottom:20px;">
     <input placeholder="Search teacher by name" value="${VIEW.searchQ||''}" oninput="setSearchQ(this.value, this.selectionStart)"/>
   </div>
@@ -3190,7 +3280,7 @@ function renderStudentFollows(){
 
   return `
     <div class="page-head">
-      <h2>Find Teachers</h2>
+      <h2>Track Teachers</h2>
       <p>Live room status for teachers you follow.</p>
     </div>
 
@@ -3290,13 +3380,16 @@ function welcomeBanner({eyebrow, title, subtitle, ic, primary, secondary}){
       <div class="hero-icon" style="color:#fff;">${icon(ic)}</div>
     </div>`;
 }
-function statCard({color, ic, label, value, sub='', go, valueStyle=''}){
+function statCard({color, ic, label, value, sub='', go, valueStyle='', labelFirst=false}){
+  const labelHtml = labelFirst
+    ? `<div class="label" style="margin:0 0 6px; font-size:13px; font-weight:600; color:var(--ink-soft);">${label}</div>`
+    : `<div class="label">${label}</div>`;
+  const valueHtml = `<div class="value" style="${valueStyle}">${value}</div>`;
   return `
-    <div class="stat-card c-${color}"${go ? ` style="cursor:pointer;" onclick="${go}"` : ''}>
+    <div class="stat-card c-${color}${go ? '' : ' is-static'}"${go ? ` style="cursor:pointer;" onclick="${go}"` : ''}>
       <div class="stat-icon ${color}">${icon(ic)}</div>
       <div class="stat-content">
-        <div class="value" style="${valueStyle}">${value}</div>
-        <div class="label">${label}</div>
+        ${labelFirst ? labelHtml + valueHtml : valueHtml + labelHtml}
         ${sub ? `<div class="sub">${sub}</div>` : ''}
       </div>
     </div>`;
@@ -3358,9 +3451,9 @@ function renderAdminDashboard(){
     })}
 
     <div class="stat-grid">
-      ${statCard({color:'orange', ic:'users', label:'Pending approvals', value:pending, sub: pending === 0 ? 'Nothing to review' : 'Teacher sign-ups to review', go:"goTab('approvals')"})}
+      ${statCard({color:'orange', ic:'clock', label:'Pending approvals', value:pending, sub: pending === 0 ? 'Nothing to review' : 'Teacher sign-ups to review', go:"goTab('approvals')"})}
       ${statCard({color:'green', ic:'check', label:'Available now', value:vacant, sub:`of ${total} room${total === 1 ? '' : 's'}`, go:'goToVacantRooms()'})}
-      ${statCard({color:'red', ic:'users', label:'Occupied now', value:occupied, sub: occupied === 0 ? 'All rooms are free' : 'Rooms in use', go:"goTab('rooms')"})}
+      ${statCard({color:'red', ic:'door', label:'Occupied now', value:occupied, sub: occupied === 0 ? 'All rooms are free' : 'Rooms in use', go:'goToOccupiedRooms()'})}
     </div>
 
     <div class="dash-grid">
@@ -3379,7 +3472,7 @@ function renderAdminDashboard(){
         </div>
 
         <div class="card">
-          ${cardHead('Live room status', 'Rooms being used right now.', cardLink('View all', "goTab('rooms')"))}
+          ${cardHead('Live room status', 'Rooms being used right now.', cardLink('View all', "goToFixedSchedule()"))}
           ${occupiedRooms.length === 0 ? emptyNote('No rooms are currently occupied.') : occupiedRooms.map(r => itemBox({
             title: r.name,
             sub: `${[r.building, r.floor].filter(Boolean).join(' · ')} · by ${teacherName(r.teacher_id)}`,
@@ -3437,10 +3530,10 @@ function renderTeacherDashboard(){
     })}
 
     <div class="stat-grid">
-      ${statCard({color:'red', ic:'door', label:'Current status', value: mine ? mine.name : 'Not checked in', sub: mine ? [mine.building, mine.floor].filter(Boolean).join(' · ') : 'Scan a room QR to check in', go:"goTab('scan')", valueStyle:'font-size:14px; line-height:1.15;'})}
-      ${statCard({color:'blue', ic:'calendar', label:'Reservations today', value:todayLeft, sub:`${upcoming.length} upcoming in total`, go:"goTab('reservations')"})}
-      ${statCard({color:'orange', ic:'users', label:'Follower requests', value:pendingFollowers, sub: pendingFollowers === 0 ? 'No requests' : 'Waiting for your reply', go:"goTab('followers')"})}
-      ${statCard({color:'green', ic:'rooms', label:'Vacant rooms', value:vacantRooms.length, sub:'Free right now', go:'goToVacantRooms()'})}
+      ${statCard({color:'red', ic:'door', label:'Current status', value: mine ? mine.name : 'Not checked in', sub: mine ? [mine.building, mine.floor].filter(Boolean).join(' · ') : 'Scan a room QR to check in', go:"goTab('scan')", labelFirst:true, valueStyle:'font-size:16px; font-weight:800; line-height:1.2; white-space:nowrap; overflow:visible;'})}
+      ${statCard({color:'blue', ic:'calendar', label:'Reservations today', value:todayLeft, sub:`${upcoming.length} upcoming in total`, go:'goToMyReservations()'})}
+      ${statCard({color:'orange', ic:'follow', label:'Follower requests', value:pendingFollowers, sub: pendingFollowers === 0 ? 'No requests' : 'Waiting for your reply', go:"goTab('followers')"})}
+      ${statCard({color:'green', ic:'rooms', label:'Vacant rooms', value:vacantRooms.length, sub:'Free right now'})}
     </div>
 
     <div class="dash-grid">
@@ -3497,20 +3590,20 @@ function renderStudentDashboard(){
       title: `Hello, ${CURRENT_USER.name}.`,
       subtitle,
       ic: 'users',
-      primary: { label: 'Find teachers', go: "goTab('search')" },
-      secondary: { label: 'My follows', go: "goTab('follows')" }
+      primary: { label: 'Browse rooms', go: "goTab('rooms')" },
+      secondary: { label: 'Follow teachers', go: "goTab('search')" }
     })}
 
     <div class="dash-grid">
       <div class="dash-col">
         <div class="stat-grid" style="margin-bottom:0;">
-          ${statCard({color:'green', ic:'users', label:'Teachers followed', value:accepted.length, sub:`${pending.length} request${pending.length === 1 ? '' : 's'} pending`, go:"goTab('follows')"})}
-          ${statCard({color:'blue', ic:'door', label:'In class now', value:activeCount, sub:`of ${accepted.length} followed`, go:"goTab('follows')"})}
+          ${statCard({color:'green', ic:'users', label:'Teachers followed', value:accepted.length, sub:`${pending.length} request${pending.length === 1 ? '' : 's'} pending`})}
+          ${statCard({color:'blue', ic:'door', label:'In class now', value:activeCount, sub:`of ${accepted.length} followed`})}
         </div>
 
         <div class="card">
-          ${cardHead('Live teacher status', 'Where your teachers are right now.', cardLink('Find teachers', "goTab('search')"))}
-          ${accepted.length === 0 ? `<div class="empty">You aren't following any teachers yet.</div>` : sorted.map(f => {
+          ${cardHead('Live teacher status', 'Where your teachers are right now.', accepted.length > 2 ? cardLink('View all', "goTab('follows')") : '')}
+          ${accepted.length === 0 ? `<div class="empty">You aren't following any teachers yet.</div>` : sorted.slice(0, 2).map(f => {
             const room = roomOf(f);
             const teacher = SERVER_USERS.find(u => String(u.id) === String(f.teacher_id)) || { name: f.teacher_name };
             return itemBox({
@@ -3526,7 +3619,7 @@ function renderStudentDashboard(){
               <h4 style="font-size:14px; color:var(--ink-soft); margin-bottom:12px;">Pending requests</h4>
               ${pending.map(f => itemBox({
                 title: f.teacher_name,
-                right: `<span class="status-pill" style="background:#fff; border:1px solid var(--border); color:var(--ink-soft);">Waiting for approval</span>`
+                right: `<span class="badge pending">Waiting for approval</span>`
               })).join('')}
             </div>` : ''}
         </div>
@@ -3596,6 +3689,18 @@ function startPolling(){
 function stopPolling(){ if(POLL_TIMER) clearInterval(POLL_TIMER); POLL_TIMER=null; }
 
 /* ===================== BOOT ===================== */
+function themeKey(){
+  return CURRENT_USER ? `crs-theme-${CURRENT_USER.id}` : 'crs-theme';
+}
+function applyTheme(){
+  document.documentElement.dataset.theme = CURRENT_USER ? (localStorage.getItem(themeKey()) || 'light') : 'light';
+}
+function toggleTheme(){
+  localStorage.setItem(themeKey(), document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+  applyTheme();
+  render();
+}
+applyTheme();
 (async function boot(){
   render();
   await restoreWorkspace();
