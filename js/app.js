@@ -78,6 +78,7 @@ function setInlineMessage(id, type, text){
 }
 function icon(name){
   const paths = {
+    menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
     moon:'<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
     sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     dashboard:'<rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect>',
@@ -969,16 +970,27 @@ function renderShell(){
       </nav>
 
       <div class="side-foot">
-        <div class="theme-row">
-          <span class="theme-ico">${icon(document.documentElement.dataset.theme === 'dark' ? 'moon' : 'sun')}</span>
-          <span class="theme-label">${document.documentElement.dataset.theme === 'dark' ? 'Dark mode' : 'Light mode'}</span>
-          <button type="button" class="theme-switch${document.documentElement.dataset.theme === 'dark' ? ' on' : ''}" onclick="toggleTheme()" role="switch" aria-checked="${document.documentElement.dataset.theme === 'dark'}" aria-label="Toggle dark mode"><span class="knob"></span></button>
+        <div class="theme-row" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:2px 0;">
+          <button type="button" onclick="if(document.documentElement.dataset.theme!=='light')toggleTheme()" style="display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 6px;border:1px solid ${document.documentElement.dataset.theme === 'dark' ? 'rgba(255,255,255,.22)' : '#fff'};border-radius:12px;background:${document.documentElement.dataset.theme === 'dark' ? 'none' : 'rgba(255,255,255,.18)'};color:#fff;font-size:13px;font-weight:700;cursor:pointer;">${icon('sun')}Light mode</button>
+          <button type="button" onclick="if(document.documentElement.dataset.theme!=='dark')toggleTheme()" style="display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 6px;border:1px solid ${document.documentElement.dataset.theme === 'dark' ? '#fff' : 'rgba(255,255,255,.22)'};border-radius:12px;background:${document.documentElement.dataset.theme === 'dark' ? 'rgba(255,255,255,.18)' : 'none'};color:#fff;font-size:13px;font-weight:700;cursor:pointer;">${icon('moon')}Dark mode</button>
         </div>
         <button type="button" class="side-user" onclick="goTab('info')">
           ${userAvatar(CURRENT_USER, 'avatar')}
           <div class="side-user-name">${CURRENT_USER.name}<span>${CURRENT_USER.role}</span></div>
         </button>
         <button type="button" class="side-logout" onclick="doLogout()" aria-label="Sign out" title="Sign out">${icon('logout')}<span>Sign out</span></button>
+
+        <button type="button" class="mobile-menu-btn" onclick="VIEW.mobileMenu=!VIEW.mobileMenu;render()" aria-label="Menu">☰</button>
+        ${VIEW.mobileMenu ? `<div class="mobile-menu">
+          <div style="font-size:16px;font-weight:800;line-height:1.2;">${CURRENT_USER.name}</div>
+          <div style="margin-top:2px;font-size:12px;text-transform:capitalize;opacity:.65;">${CURRENT_USER.role}</div>
+          <div style="height:1px;margin:12px 0;background:rgba(255,255,255,.14);"></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button type="button" onclick="if(document.documentElement.dataset.theme!=='light')toggleTheme()" style="display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 6px;border:1px solid ${document.documentElement.dataset.theme === 'dark' ? 'rgba(255,255,255,.22)' : '#fff'};border-radius:12px;background:${document.documentElement.dataset.theme === 'dark' ? 'none' : 'rgba(255,255,255,.18)'};color:#fff;font-size:13px;font-weight:700;cursor:pointer;">${icon('sun')}Light mode</button>
+            <button type="button" onclick="if(document.documentElement.dataset.theme!=='dark')toggleTheme()" style="display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 6px;border:1px solid ${document.documentElement.dataset.theme === 'dark' ? '#fff' : 'rgba(255,255,255,.22)'};border-radius:12px;background:${document.documentElement.dataset.theme === 'dark' ? 'rgba(255,255,255,.18)' : 'none'};color:#fff;font-size:13px;font-weight:700;cursor:pointer;">${icon('moon')}Dark mode</button>
+          </div>
+          <button type="button" onclick="VIEW.mobileMenu=false;doLogout()" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:14px;padding:11px;border:1px solid rgba(255,255,255,.22);border-radius:12px;background:none;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">${icon('logout')}Sign out</button>
+        </div>` : ''}
       </div>
     </aside>
 
@@ -1007,6 +1019,7 @@ function renderMain(){
 }
 
 function goTab(tab){
+    VIEW.mobileMenu = false;
   stopScanner();
   if(tab !== 'info') PENDING_PROFILE_IMAGE = undefined;
   VIEW.tab = tab;
@@ -3695,6 +3708,12 @@ function themeKey(){
 function applyTheme(){
   document.documentElement.dataset.theme = CURRENT_USER ? (localStorage.getItem(themeKey()) || 'light') : 'light';
 }
+
+function toggleMobileMenu(){
+  VIEW.mobileMenu = !VIEW.mobileMenu;
+  render();
+}
+
 function toggleTheme(){
   localStorage.setItem(themeKey(), document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   applyTheme();
