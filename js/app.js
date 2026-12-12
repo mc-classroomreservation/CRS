@@ -59,19 +59,7 @@ function wait(ms){ return new Promise(resolve => window.setTimeout(resolve, ms))
 function escapeAttr(value=''){
   return String(value).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
-function hasFullNameWithMiddleInitial(value){
-  const parts = String(value || '').trim().split(/\s+/);
-  const namePart = /^\p{L}+(?:[’'-]\p{L}+)*$/u;
-  const middleInitial = /^\p{L}\.?$/u;
 
-  return parts.length >= 3 && parts.some((part, index) =>
-    index > 0 &&
-    index < parts.length - 1 &&
-    middleInitial.test(part) &&
-    parts.slice(0, index).every(word => namePart.test(word)) &&
-    parts.slice(index + 1).every(word => namePart.test(word))
-  );
-}
 function setInlineMessage(id, type, text){
   const area = document.getElementById(id);
   if(area) area.innerHTML = `<div class="msg-banner ${type}" role="status">${text}</div>`;
