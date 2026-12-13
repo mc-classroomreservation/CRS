@@ -241,6 +241,7 @@ async function loadSchedulesFromServer(){
   }
 }
 async function loadPendingTeachersFromServer(){
+    if(CURRENT_USER?.role !== 'admin') return;
   try{
     const response = await apiFetch(API_BASE + '/api/users/pending');
     if(!response.ok) throw new Error('Failed to load pending teachers');
