@@ -40,6 +40,7 @@ let LAST_USERNAME = '';
 try{ LAST_USERNAME = localStorage.getItem('crs-last-username') || ''; }catch(e){}
 const REMEMBER_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_KEY = 'crs-workspace-session-v1';
+let AUTH_TOKEN = null;
 
 /* ===================== SMALL HELPERS ===================== */
 function initials(name){ return (name||'?').trim().split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase(); }
@@ -156,9 +157,32 @@ function renderConfirmModal(){
 }
 
 /* ===================== SERVER DATA ===================== */
+
+const SAFE_CHARS = { '&':'＆', '<':'‹', '>':'›', '"':'”', "'":'’', '`':'‘', '\\':'＼' };
+function cleanData(data){
+  if(typeof data === 'string') return data.replace(/[&<>"'`\\]/g, c => SAFE_CHARS[c]);
+  if(Array.isArray(data)) return data.map(cleanData);
+  if(data && typeof data === 'object') return Object.fromEntries(Object.entries(data).map(([k,v]) => [k, k === 'token' ? v : cleanData(v)]));
+  return data;
+}
+async function apiFetch(url, options = {}){
+  const token = AUTH_TOKEN;
+  const headers = { ...(options.headers || {}) };
+  if(token) headers['Authorization'] = 'Bearer ' + token;
+  const response = await fetch(url, { ...options, headers });
+  if(response.status === 401 && token && token === AUTH_TOKEN){
+    performLogout();
+    VIEW.err = 'Your session has expired. Please sign in again.';
+    render();
+  }
+  const readJson = response.json.bind(response);
+  response.json = async () => cleanData(await readJson());
+  return response;
+}
+
 async function loadRoomsFromServer(){
   try{
-    const response = await fetch(API_BASE + '/api/rooms');
+    const response = await apiFetch(API_BASE + '/api/rooms');
     if(!response.ok) throw new Error('Failed to load rooms');
     ROOMS = await response.json();
   }catch(error){
@@ -167,7 +191,7 @@ async function loadRoomsFromServer(){
 }
 async function loadReservationsFromServer(){
   try{
-    const response = await fetch(API_BASE + '/api/reservations');
+    const response = await apiFetch(API_BASE + '/api/reservations');
     if(!response.ok) throw new Error('Failed to load reservations');
     RESERVATIONS = await response.json();
     DATA_STATUS.reservations = true;
@@ -178,7 +202,7 @@ async function loadReservationsFromServer(){
 }
 async function loadUsersFromServer(){
   try{
-    const response = await fetch(API_BASE + '/api/users');
+    const response = await apiFetch(API_BASE + '/api/users');
     if(!response.ok) throw new Error('Failed to load users');
     SERVER_USERS = await response.json();
     DATA_STATUS.users = true;
@@ -189,7 +213,7 @@ async function loadUsersFromServer(){
 }
 async function loadActivityLogsFromServer(){
   try{
-    const response = await fetch(API_BASE + '/api/activity-logs');
+    const response = await apiFetch(API_BASE + '/api/activity-logs');
     if(!response.ok) throw new Error('Failed to load activity logs');
     ACTIVITY_LOGS = await response.json();
   }catch(error){
@@ -198,7 +222,7 @@ async function loadActivityLogsFromServer(){
 }
 async function loadFollowsFromServer(){
   try{
-    const response = await fetch(API_BASE + '/api/follows');
+    const response = await apiFetch(API_BASE + '/api/follows');
     if(!response.ok) throw new Error('Failed to load follows');
     FOLLOWS = await response.json();
   }catch(error){
@@ -207,7 +231,7 @@ async function loadFollowsFromServer(){
 }
 async function loadSchedulesFromServer(){
   try{
-    const response = await fetch(API_BASE + '/api/schedules');
+    const response = await apiFetch(API_BASE + '/api/schedules');
     if(!response.ok) throw new Error('Failed to load schedules');
     SCHEDULES = await response.json();
     DATA_STATUS.schedules = true;
@@ -218,7 +242,7 @@ async function loadSchedulesFromServer(){
 }
 async function loadPendingTeachersFromServer(){
   try{
-    const response = await fetch(API_BASE + '/api/users/pending');
+    const response = await apiFetch(API_BASE + '/api/users/pending');
     if(!response.ok) throw new Error('Failed to load pending teachers');
     PENDING_TEACHERS = await response.json();
   }catch(error){
@@ -259,6 +283,7 @@ function persistWorkspace(){
   markReturningUser();
   const payload = JSON.stringify({
     user: CURRENT_USER,
+    token: AUTH_TOKEN,
     tab: VIEW.tab,
     searchQ: VIEW.searchQ || '',
     expiresAt: REMEMBER_ME ? (Date.now() + REMEMBER_DURATION_MS) : null
@@ -277,7 +302,7 @@ function getPersistedWorkspace(){
     const raw = fromLocal || sessionStorage.getItem(SESSION_KEY);
     if(!raw) return null;
     const saved = JSON.parse(raw);
-    if(!saved || !saved.user || !saved.user.id || !saved.user.role) return null;
+    if(!saved || !saved.user || !saved.user.id || !saved.user.role || !saved.token) return null;
     if(fromLocal && saved.expiresAt && Date.now() > saved.expiresAt){
       localStorage.removeItem(SESSION_KEY);
       return null;
@@ -302,6 +327,7 @@ function performLogout(){
   PENDING_PROFILE_IMAGE = undefined;
 
   CURRENT_USER = null;
+  AUTH_TOKEN = null;
   sessionStorage.removeItem(SESSION_KEY);
   localStorage.removeItem(SESSION_KEY);
 
@@ -318,6 +344,7 @@ async function restoreWorkspace(){
   }
 
   CURRENT_USER = saved.user;
+  AUTH_TOKEN = saved.token;
   const tab = allowedTabs(CURRENT_USER.role).includes(saved.tab)
     ? saved.tab
     : defaultTab();
@@ -333,6 +360,7 @@ async function restoreWorkspace(){
   render();
   await loadWorkspaceData();
   setLoading(false);
+  if(!CURRENT_USER){ render(); return; }
   persistWorkspace();
   render();
   startPolling();
@@ -654,10 +682,10 @@ async function doLogin(){
 
   setLoginBusy(true);
   try{
-    const response = await fetch(API_BASE + '/api/login', {
+    const response = await apiFetch(API_BASE + '/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: u, password: p })
+      body: JSON.stringify({ username: u, password: p, remember })
     });
     const data = await response.json();
     setLoginBusy(false);
@@ -669,6 +697,7 @@ async function doLogin(){
     }
 
     CURRENT_USER = data.user;
+    AUTH_TOKEN = data.token;
     setLoading(true, 'Opening your workspace', 'Signing you in.');
     render();
     await Promise.all([loadWorkspaceData(), wait(450)]);
@@ -732,7 +761,7 @@ async function doRegister(){
       setLoading(true, 'Verifying your account', 'Sending a verification code to your email.');
       render();
 
-      const response = await fetch(API_BASE + '/api/register/student', {
+      const response = await apiFetch(API_BASE + '/api/register/student', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, password: p, confirmPassword: pConfirm })
@@ -767,7 +796,7 @@ async function doRegister(){
     setLoading(true, 'Creating your workspace', 'Setting up your account.');
     render();
 
-    const response = await fetch(API_BASE + '/api/register/teacher', {
+    const response = await apiFetch(API_BASE + '/api/register/teacher', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, email, password: p, confirmPassword: pConfirm, class_subject: subject })
@@ -809,7 +838,7 @@ async function doVerifyCode(){
     setLoading(true, 'Verifying your account', 'Checking your code.');
     render();
 
-    const response = await fetch(API_BASE + '/api/verify-code', {
+    const response = await apiFetch(API_BASE + '/api/verify-code', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: PENDING_VERIFY_USERNAME, code })
@@ -824,6 +853,7 @@ async function doVerifyCode(){
     }
 
     CURRENT_USER = data.user;
+    AUTH_TOKEN = data.token;
     AUTH_MODE = 'login';
     await Promise.all([loadWorkspaceData(), wait(450)]);
 
@@ -844,7 +874,7 @@ async function doVerifyCode(){
 
 async function doResendCode(){
   try{
-    const response = await fetch(API_BASE + '/api/resend-code', {
+    const response = await apiFetch(API_BASE + '/api/resend-code', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: PENDING_VERIFY_USERNAME })
@@ -872,7 +902,7 @@ async function doForgotPassword(resend){
 
   setBtnBusy('fp-submit', true, 'Send reset code', 'Sending…');
   try{
-    const response = await fetch(API_BASE + '/api/forgot-password', {
+    const response = await apiFetch(API_BASE + '/api/forgot-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email })
@@ -910,7 +940,7 @@ async function doResetPassword(){
 
   setBtnBusy('rp-submit', true, 'Save new password', 'Saving…');
   try{
-    const response = await fetch(API_BASE + '/api/reset-password', {
+    const response = await apiFetch(API_BASE + '/api/reset-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: RESET_EMAIL, code, newPassword: pass, confirmPassword: confirmPass })
@@ -1229,7 +1259,7 @@ async function saveProfile(){
   const profile_image = PENDING_PROFILE_IMAGE !== undefined ? PENDING_PROFILE_IMAGE : (user.profile_image || null);
 
   try{
-    const response = await fetch(`${API_BASE}/api/users/${user.id}/profile`, {
+    const response = await apiFetch(`${API_BASE}/api/users/${user.id}/profile`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, profile_image, student_id, course, year, block, class_subject })
@@ -1261,7 +1291,7 @@ async function changePassword(){
   }
 
   try{
-    const response = await fetch(`${API_BASE}/api/users/${user.id}/password`, {
+    const response = await apiFetch(`${API_BASE}/api/users/${user.id}/password`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ currentPassword: currentInput.value, newPassword: newInput.value })
@@ -1425,7 +1455,7 @@ async function addRoom(){
   const roomCode = 'R' + Date.now();
 
   try{
-    const response = await fetch(API_BASE + '/api/rooms', {
+    const response = await apiFetch(API_BASE + '/api/rooms', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ room_code: roomCode, name, building: bldg || null, floor: floor || null })
@@ -1453,7 +1483,7 @@ function deleteRoom(id){
     actionLabel:'Delete room'
   }, async () => {
     try{
-      const response = await fetch(`${API_BASE}/api/rooms/${id}`, { method: 'DELETE' });
+      const response = await apiFetch(`${API_BASE}/api/rooms/${id}`, { method: 'DELETE' });
       const data = await response.json();
       if(!response.ok){
         queueToast(data.error || 'Failed to delete room.', 'error', 'Unable to delete room');
@@ -1687,7 +1717,7 @@ function deleteUser(username){
     actionLabel:'Remove user'
   }, async () => {
     try{
-      const response = await fetch(`${API_BASE}/api/users/${user.id}`, { method: 'DELETE' });
+      const response = await apiFetch(`${API_BASE}/api/users/${user.id}`, { method: 'DELETE' });
       const data = await response.json();
       if(!response.ok){
         queueToast(data.error || 'Failed to delete user.', 'error', 'Unable to remove user');
@@ -1730,7 +1760,7 @@ async function approveTeacher(teacherId, teacherName){
     tone:'primary'
   }, async () => {
     try{
-      const response = await fetch(`${API_BASE}/api/users/${teacherId}/approve`, { method: 'PUT' });
+      const response = await apiFetch(`${API_BASE}/api/users/${teacherId}/approve`, { method: 'PUT' });
       const data = await response.json();
       if(!response.ok){
         queueToast(data.error || 'Failed to approve teacher.', 'error', 'Unable to approve');
@@ -1754,7 +1784,7 @@ async function rejectTeacherSignup(teacherId, teacherName){
     actionLabel:'Reject'
   }, async () => {
     try{
-      const response = await fetch(`${API_BASE}/api/users/${teacherId}/reject`, { method: 'PUT' });
+      const response = await apiFetch(`${API_BASE}/api/users/${teacherId}/reject`, { method: 'PUT' });
       const data = await response.json();
       if(!response.ok){
         queueToast(data.error || 'Failed to reject teacher.', 'error', 'Unable to reject');
@@ -2349,8 +2379,8 @@ async function saveScheduleEntry(){
 
   try{
     const response = m.editingId
-      ? await fetch(`${API_BASE}/api/schedules/${m.editingId}`, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) })
-      : await fetch(`${API_BASE}/api/schedules`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      ? await apiFetch(`${API_BASE}/api/schedules/${m.editingId}`, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) })
+      : await apiFetch(`${API_BASE}/api/schedules`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
 
     const data = await response.json();
     if(!response.ok){
@@ -2368,7 +2398,7 @@ async function saveScheduleEntry(){
 }
 async function deleteScheduleEntry(id){
   try{
-    const response = await fetch(`${API_BASE}/api/schedules/${id}?requester_id=${CURRENT_USER.id}&requester_role=${CURRENT_USER.role}`, { method: 'DELETE' });
+    const response = await apiFetch(`${API_BASE}/api/schedules/${id}?requester_id=${CURRENT_USER.id}&requester_role=${CURRENT_USER.role}`, { method: 'DELETE' });
     const data = await response.json();
     if(!response.ok){
       setInlineMessage('schedule-message', 'err', data.error || 'Failed to delete schedule.');
@@ -2753,7 +2783,7 @@ async function createReservation(){
     return;
   }
   try{
-    const response = await fetch(API_BASE + '/api/reservations', {
+    const response = await apiFetch(API_BASE + '/api/reservations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ room_id: roomId, teacher_id: CURRENT_USER.id, start_time: startTime, end_time: endTime })
@@ -2792,7 +2822,7 @@ function cancelReservation(reservationId){
     actionLabel:'Cancel reservation'
   }, async () => {
     try{
-      const response = await fetch(`${API_BASE}/api/reservations/${reservationId}/cancel`, {
+      const response = await apiFetch(`${API_BASE}/api/reservations/${reservationId}/cancel`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ user_id: CURRENT_USER.id, role: CURRENT_USER.role })
@@ -2840,7 +2870,7 @@ function renderTeacherFollowers(){
 }
 async function approveFollow(followId){
   try{
-    const response = await fetch(`${API_BASE}/api/follows/${followId}/approve`, { method: 'PUT' });
+    const response = await apiFetch(`${API_BASE}/api/follows/${followId}/approve`, { method: 'PUT' });
     const data = await response.json();
     if(!response.ok){
       queueToast(data.error || 'Failed to approve follow request.', 'error', 'Unable to approve');
@@ -2857,7 +2887,7 @@ async function approveFollow(followId){
 }
 async function rejectFollow(followId){
   try{
-    const response = await fetch(`${API_BASE}/api/follows/${followId}/reject`, { method: 'PUT' });
+    const response = await apiFetch(`${API_BASE}/api/follows/${followId}/reject`, { method: 'PUT' });
     const data = await response.json();
     if(!response.ok){
       queueToast(data.error || 'Failed to reject follow request.', 'error', 'Unable to decline');
@@ -2976,7 +3006,7 @@ async function handleScannedCode(data){
 
   try{
     if(room.status === 'occupied' && String(room.teacher_id) === String(CURRENT_USER.id)){
-      const response = await fetch(`${API_BASE}/api/rooms/${room.id}/checkout`, {
+      const response = await apiFetch(`${API_BASE}/api/rooms/${room.id}/checkout`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ teacher_id: CURRENT_USER.id })
@@ -3009,7 +3039,7 @@ async function handleScannedCode(data){
 }
 async function attemptCheckin(room, endTime, force){
   try{
-    const response = await fetch(`${API_BASE}/api/rooms/${room.id}/checkin`, {
+    const response = await apiFetch(`${API_BASE}/api/rooms/${room.id}/checkin`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ teacher_id: CURRENT_USER.id, end_time: endTime, force })
@@ -3219,7 +3249,7 @@ function unfollowTeacher(teacherId){
     actionLabel:'Unfollow'
   }, async () => {
     try{
-      const response = await fetch(`${API_BASE}/api/follows/${follow.id}`, { method: 'DELETE' });
+      const response = await apiFetch(`${API_BASE}/api/follows/${follow.id}`, { method: 'DELETE' });
       const data = await response.json();
       if(!response.ok){
         queueToast(data.error || 'Failed to unfollow.', 'error', 'Unable to unfollow');
@@ -3245,7 +3275,7 @@ async function followTeacher(teacherUsername){
   }
 
   try{
-    const response = await fetch(API_BASE + '/api/follows', {
+    const response = await apiFetch(API_BASE + '/api/follows', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ student_id: CURRENT_USER.id, teacher_id: teacher.id })
